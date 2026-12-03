@@ -1,0 +1,10 @@
+# Mali GPU init
+on early-init
+    chmod 0666 /dev/mali0
+    chmod 0444 /dev/dma_heap/system
+    chown system system /dev/dma_heap/system
+    chmod 0444 /dev/dma_heap/cma
+    chown system system /dev/dma_heap/cma
+    chmod 0444 /dev/dma_heap/cma-uncached
+    chown system system /dev/dma_heap/cma-uncached
+    chmod 0755 /vendor/bin/hw/android.hardware.graphics.allocator-V1-service

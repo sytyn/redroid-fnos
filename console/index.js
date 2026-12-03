@@ -33,6 +33,7 @@ const CATALOG = [
   { android: '12 (RK3588)', image: 'iceblacktea/redroid-arm64:12.0.0-250116', gpu: 'mali', verified: true },
   { android: '13', image: 'redroid/redroid:13.0.0-latest', gpu: 'guest', verified: false },
   { android: '13 (RK3588)', image: 'cnflysky/redroid-rk3588:lineage-20', gpu: 'mali', verified: true },
+  { android: '13 (AOSP 自编译·Mali)', image: 'redroid/redroid:13.0.0-sytyn', gpu: 'mali', verified: true },
   { android: '14', image: 'redroid/redroid:14.0.0_64only-latest', gpu: 'guest', verified: true },
   { android: '15', image: 'redroid/redroid:15.0.0_64only-latest', gpu: 'guest', verified: true },
   { android: '16', image: 'redroid/redroid:16.0.0_64only-latest', gpu: 'guest', verified: true },

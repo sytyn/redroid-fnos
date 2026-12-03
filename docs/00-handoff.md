@@ -66,6 +66,15 @@ sudo bash scripts/build-console.sh
 
 ## 未完成 / 可选改进
 
+- 自编译 AOSP 13 镜像已交付（2026-12-04）：fnOS 上 `redroid/redroid:13.0.0-sytyn`，
+  实测 `boot_completed=1` + `GLES: ARM, Mali-G610, OpenGL ES 3.2`（真 Mali 加速）。
+  构建/打包细节见 `docs/08-aosp-build.md`；裸镜像的 5 个启动阻塞点由
+  `patches/aosp-mali/folding-patch.py` 折回源码。
+  注意：手工验证容器 `redroid-13aosp` 占着 5557，与控制台默认实例
+  `android13aosp` 容器名不同但端口相同——二选一。
+  镜像无 WebView / GApps；builder 上 `redroid.xml` 已恢复 kernel/configs、cts、
+  cuttlefish、virtual-device 等依赖项目。fnOS 残留 `/path/to/redroid-13m/data*`、
+  `/path/to/cnf-data`、`/path/to/redroid-import/*.tgz` 可删。
 - 1080p+ 串流：需要迁移到 ws-scrcpy-web（scrcpy 3.x + WebCodecs + HTTPS），工作量大。
 - 8000 直连无鉴权：如需加强，可加临时 token 或反向代理鉴权。
 - `appcenter-cli install-fpk` 不支持升级；升级只能应用中心手动安装或直接覆盖文件。
