@@ -105,6 +105,7 @@ sudo appcenter-cli start redroid
 
 ## 文档
 
+- [交接说明（先看这个）](docs/00-handoff.md)
 - [架构与数据流](docs/01-architecture.md)
 - [从旧系统迁移](docs/02-migration.md)
 - [fnOS 应用与网关](docs/03-app.md)
