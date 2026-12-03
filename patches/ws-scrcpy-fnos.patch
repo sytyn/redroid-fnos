@@ -1,0 +1,596 @@
+diff -ruN -x package-lock.json a/src/app/googDevice/client/DeviceTracker.ts b/src/app/googDevice/client/DeviceTracker.ts
+--- a/src/app/googDevice/client/DeviceTracker.ts	2026-09-30 14:19:06.000000000 +0800
++++ b/src/app/googDevice/client/DeviceTracker.ts	2026-12-03 11:39:12.000000000 +0800
+@@ -119,6 +119,36 @@
+             );
+             item.appendChild(link);
+         });
++        this.maybeAutoplay(udid, url, action);
++    }
++
++    private static autoplayDone = false;
++
++    private maybeAutoplay(udid: string, wsUrl: string, action: string): void {
++        if (DeviceTracker.autoplayDone) {
++            return;
++        }
++        const auto = new URLSearchParams(location.hash.replace(/^#!/, ''));
++        if (auto.get('autoplay') !== '1' || auto.get('udid') !== udid) {
++            return;
++        }
++        if (location.hash.indexOf('action=') !== -1) {
++            return;
++        }
++        const player = auto.get('player') || 'broadway';
++        DeviceTracker.autoplayDone = true;
++        const link = DeviceTracker.buildLink(
++            { action, udid, player, ws: wsUrl, fitToScreen: true },
++            player,
++            this.params,
++        );
++        const href = link.getAttribute('href');
++        if (href) {
++            location.replace(href);
++            setTimeout(() => {
++                location.reload();
++            }, 50);
++        }
+     }
+ 
+     onActionButtonClick = (event: MouseEvent): void => {
+diff -ruN -x package-lock.json a/src/app/googDevice/toolbox/GoogMoreBox.ts b/src/app/googDevice/toolbox/GoogMoreBox.ts
+--- a/src/app/googDevice/toolbox/GoogMoreBox.ts	2026-09-30 14:19:06.000000000 +0800
++++ b/src/app/googDevice/toolbox/GoogMoreBox.ts	2026-12-03 12:07:31.000000000 +0800
+@@ -74,17 +74,37 @@
+                 const bitrateLabel = document.createElement('label');
+                 bitrateLabel.innerText = 'Bitrate:';
+                 bitrateInput = document.createElement('input');
+-                bitrateInput.placeholder = `${preferredSettings.bitrate} bps`;
+-                bitrateInput.value = videoSettings.bitrate.toString();
+-                GoogMoreBox.wrap('div', [bitrateLabel, bitrateInput], innerDiv);
++                bitrateInput.type = 'range';
++                bitrateInput.min = '1000000';
++                bitrateInput.max = '50000000';
++                bitrateInput.step = '1000000';
++                bitrateInput.value = String(videoSettings.bitrate || preferredSettings.bitrate || 12000000);
++                const bitrateValue = document.createElement('span');
++                bitrateValue.className = 'range-value';
++                const renderBitrate = () => {
++                    bitrateValue.innerText = Math.round(Number(bitrateInput.value) / 1000000) + ' Mbps';
++                };
++                renderBitrate();
++                bitrateInput.addEventListener('input', renderBitrate);
++                GoogMoreBox.wrap('div', [bitrateLabel, bitrateValue, bitrateInput], innerDiv);
+                 this.bitrateInput = bitrateInput;
+ 
+                 const maxFpsLabel = document.createElement('label');
+                 maxFpsLabel.innerText = 'Max fps:';
+                 maxFpsInput = document.createElement('input');
+-                maxFpsInput.placeholder = `${preferredSettings.maxFps} fps`;
+-                maxFpsInput.value = videoSettings.maxFps.toString();
+-                GoogMoreBox.wrap('div', [maxFpsLabel, maxFpsInput], innerDiv);
++                maxFpsInput.type = 'range';
++                maxFpsInput.min = '20';
++                maxFpsInput.max = '60';
++                maxFpsInput.step = '1';
++                maxFpsInput.value = String(videoSettings.maxFps || preferredSettings.maxFps || 30);
++                const fpsValue = document.createElement('span');
++                fpsValue.className = 'range-value';
++                const renderFps = () => {
++                    fpsValue.innerText = maxFpsInput.value + ' fps';
++                };
++                renderFps();
++                maxFpsInput.addEventListener('input', renderFps);
++                GoogMoreBox.wrap('div', [maxFpsLabel, fpsValue, maxFpsInput], innerDiv);
+                 this.maxFpsInput = maxFpsInput;
+ 
+                 const iFrameIntervalLabel = document.createElement('label');
+diff -ruN -x package-lock.json a/src/app/googDevice/toolbox/GoogToolBox.ts b/src/app/googDevice/toolbox/GoogToolBox.ts
+--- a/src/app/googDevice/toolbox/GoogToolBox.ts	2026-09-30 14:19:06.000000000 +0800
++++ b/src/app/googDevice/toolbox/GoogToolBox.ts	2026-12-03 11:50:06.000000000 +0800
+@@ -7,6 +7,8 @@
+ import { ToolBoxCheckbox } from '../../toolbox/ToolBoxCheckbox';
+ import { StreamClientScrcpy } from '../client/StreamClientScrcpy';
+ import { BasePlayer } from '../../player/BasePlayer';
++import { CommandControlMessage } from '../../controlMessage/CommandControlMessage';
++import { ControlMessage } from '../../controlMessage/ControlMessage';
+ 
+ const BUTTONS = [
+     {
+@@ -110,6 +112,12 @@
+         }
+         elements.push(keyboard);
+ 
++        const rotate = new ToolBoxButton('Rotate device', SvgImage.Icon.ROTATE);
++        rotate.addEventListener('click', () => {
++            client.sendMessage(new CommandControlMessage(ControlMessage.TYPE_ROTATE_DEVICE));
++        });
++        elements.push(rotate);
++
+         if (moreBox) {
+             const displayId = player.getVideoSettings().displayId;
+             const id = `show_more_${udid}_${playerName}_${displayId}`;
+diff -ruN -x package-lock.json a/src/app/i18n-zh.ts b/src/app/i18n-zh.ts
+--- a/src/app/i18n-zh.ts	1970-01-01 08:00:00.000000000 +0800
++++ b/src/app/i18n-zh.ts	2026-12-03 12:07:31.000000000 +0800
+@@ -0,0 +1,257 @@
++const DICT: Record<string, string> = {
++    Power: '电源',
++    'Volume up': '音量加',
++    'Volume down': '音量减',
++    Back: '返回',
++    Home: '主页',
++    Overview: '任务',
++    'Take screenshot': '截图',
++    'Fullscreen Mode': '全屏',
++    'Capture keyboard': '键盘输入',
++    More: '更多',
++    'Send as keys': '发送按键',
++    'Get clipboard': '读取剪贴板',
++    'Set clipboard': '写入剪贴板',
++    'Expand notifications': '展开通知栏',
++    'Expand settings': '展开设置',
++    'Collapse panels': '收起面板',
++    'Rotate device': '旋转屏幕',
++    'Change video settings': '画面设置',
++    'Set screen power mode OFF': '熄屏',
++    'Set screen power mode ON': '亮屏',
++    'Mode OFF': '屏幕关闭',
++    'Mode ON': '屏幕开启',
++    'Show quality stats': '显示质量信息',
++    Disconnect: '断开连接',
++    'Bitrate:': '码率',
++    'Max fps:': '最大帧率',
++    'I-Frame Interval:': '关键帧间隔',
++    'Max width:': '最大宽度',
++    'Max height:': '最大高度',
++    Fit: '适配',
++    Reset: '重置',
++    'Device list': '设备列表',
++    'Configure stream': '串流设置',
++    'proxy over adb': '经 ADB 代理',
++    shell: '命令行',
++    devtools: '开发者工具',
++    'list files': '文件管理',
++    Start: '开始',
++    Cancel: '取消',
++    Close: '关闭',
++    Apply: '应用',
++    Connect: '连接',
++    'Waiting for device...': '等待设备…',
++    Disconnected: '已断开',
++    Stream: '串流',
++    'Video settings': '画面设置',
++};
++
++const ATTRS = ['title', 'placeholder', 'aria-label'];
++
++const PANEL_CSS = `
++.more-box {
++    position: absolute;
++    right: var(--panel-width, 0);
++    top: 8px;
++    width: 320px;
++    max-height: calc(100% - 16px);
++    overflow-y: auto;
++    padding: 14px 14px 16px;
++    background: rgba(22, 24, 29, .96);
++    border: 1px solid rgba(255, 255, 255, .09);
++    border-radius: 14px;
++    box-shadow: 0 18px 48px rgba(0, 0, 0, .5);
++    color: #e7e9ec;
++    font: 13px/1.55 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
++    z-index: 4;
++}
++.more-box > p:first-of-type {
++    margin: 0 0 10px;
++    font-weight: 600;
++    color: #f3f4f6;
++    letter-spacing: .2px;
++}
++.more-box label { color: #b6bec9; text-shadow: none; }
++.more-box textarea {
++    width: 100%;
++    min-height: 54px;
++    resize: vertical;
++    padding: 8px 10px;
++    border-radius: 9px;
++    border: 1px solid rgba(255, 255, 255, .12);
++    background: rgba(255, 255, 255, .05);
++    color: #e7e9ec;
++    font: inherit;
++    outline: none;
++}
++.more-box textarea:focus { border-color: #22c55e; }
++.more-box button {
++    appearance: none;
++    border: 1px solid rgba(255, 255, 255, .14);
++    background: rgba(255, 255, 255, .07);
++    color: #e7e9ec;
++    padding: 6px 10px;
++    border-radius: 8px;
++    font: inherit;
++    font-size: 12.5px;
++    cursor: pointer;
++    margin: 3px 3px 0 0;
++    transition: background .15s, border-color .15s;
++}
++.more-box button:hover { background: rgba(255, 255, 255, .13); border-color: rgba(255, 255, 255, .24); }
++.more-box input[type="text"], .more-box input:not([type]) {
++    width: 96px;
++    padding: 5px 8px;
++    border-radius: 8px;
++    border: 1px solid rgba(255, 255, 255, .12);
++    background: rgba(255, 255, 255, .05);
++    color: #e7e9ec;
++    font: inherit;
++    outline: none;
++}
++.more-box input:focus { border-color: #22c55e; }
++.more-box .spoiler {
++    border-top: 1px solid rgba(255, 255, 255, .08);
++    margin-top: 10px;
++    padding-top: 10px;
++}
++.more-box .spoiler > label {
++    cursor: pointer;
++    font-weight: 550;
++    color: #dfe3e8;
++    display: inline-block;
++    margin-bottom: 2px;
++}
++.more-box .spoiler > label::before { color: #22c55e; }
++.more-box .spoiler > input:checked ~ .box {
++    display: grid;
++    gap: 7px;
++    padding: 10px 0 2px;
++}
++.more-box .spoiler .box > div {
++    display: grid;
++    grid-template-columns: 1fr auto;
++    align-items: center;
++    gap: 4px 10px;
++}
++.more-box .spoiler .box > div > label { grid-column: 1; }
++.more-box .range-value {
++    grid-column: 2;
++    justify-self: end;
++    color: #9fb3c8;
++    font-variant-numeric: tabular-nums;
++    font-size: 12px;
++}
++.more-box .spoiler .box > div > input[type="range"] {
++    grid-column: 1 / -1;
++    width: 100%;
++    height: 4px;
++    margin: 2px 0 6px;
++    padding: 0;
++    border: 0;
++    background: transparent;
++    accent-color: #22c55e;
++    cursor: pointer;
++}
++`;
++
++function translateValue(value: string): string | null {
++    const normalized = value.replace(/\u00a0/g, ' ');
++    const key = normalized.trim();
++    const hit = DICT[key];
++    if (!hit) {
++        return null;
++    }
++    return normalized.replace(key, hit);
++}
++
++function walkText(root: Node): void {
++    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
++    let node: Node | null = walker.nextNode();
++    while (node) {
++        const next = walker.nextNode();
++        const value = node.nodeValue;
++        if (value && value.trim()) {
++            const translated = translateValue(value);
++            if (translated !== null) {
++                node.nodeValue = translated;
++            }
++        }
++        node = next;
++    }
++}
++
++function walkAttributes(root: Node): void {
++    if (!(root instanceof Element)) {
++        if (!(root instanceof Document)) {
++            return;
++        }
++    }
++    const elements = root instanceof Element ? [root, ...Array.from(root.querySelectorAll('*'))] : Array.from(document.querySelectorAll('*'));
++    for (const el of elements) {
++        for (const attr of ATTRS) {
++            const value = el.getAttribute(attr);
++            if (!value) {
++                continue;
++            }
++            const translated = translateValue(value);
++            if (translated !== null) {
++                el.setAttribute(attr, translated);
++            }
++        }
++    }
++}
++
++function translateAll(root: Node): void {
++    walkText(root);
++    walkAttributes(root);
++}
++
++function install(): void {
++    if (document.getElementById('fnos-zh-style')) {
++        return;
++    }
++    const style = document.createElement('style');
++    style.id = 'fnos-zh-style';
++    style.textContent = PANEL_CSS;
++    document.head.appendChild(style);
++
++    translateAll(document.body);
++
++    const observer = new MutationObserver((mutations) => {
++        for (const m of mutations) {
++            if (m.type === 'childList') {
++                m.addedNodes.forEach((n) => translateAll(n));
++            } else if (m.type === 'characterData') {
++                const value = m.target.nodeValue;
++                const translated = value ? translateValue(value) : null;
++                if (translated !== null) {
++                    m.target.nodeValue = translated;
++                }
++            } else if (m.type === 'attributes' && m.target instanceof Element) {
++                const attr = m.attributeName || '';
++                if (ATTRS.includes(attr)) {
++                    const value = m.target.getAttribute(attr);
++                    const translated = value ? translateValue(value) : null;
++                    if (translated !== null) {
++                        m.target.setAttribute(attr, translated);
++                    }
++                }
++            }
++        }
++    });
++    observer.observe(document.body, {
++        childList: true,
++        subtree: true,
++        characterData: true,
++        attributes: true,
++        attributeFilter: ATTRS,
++    });
++}
++
++if (document.readyState === 'loading') {
++    document.addEventListener('DOMContentLoaded', install);
++} else {
++    install();
++}
+diff -ruN -x package-lock.json a/src/app/index.ts b/src/app/index.ts
+--- a/src/app/index.ts	2026-09-30 14:19:06.000000000 +0800
++++ b/src/app/index.ts	2026-12-03 12:17:48.000000000 +0800
+@@ -1,4 +1,5 @@
+ import '../style/app.css';
++import './i18n-zh';
+ import { StreamClientScrcpy } from './googDevice/client/StreamClientScrcpy';
+ import { HostTracker } from './client/HostTracker';
+ import { Tool } from './client/Tool';
+diff -ruN -x package-lock.json a/src/app/interactionHandler/FeaturedInteractionHandler.ts b/src/app/interactionHandler/FeaturedInteractionHandler.ts
+--- a/src/app/interactionHandler/FeaturedInteractionHandler.ts	2026-09-30 14:19:06.000000000 +0800
++++ b/src/app/interactionHandler/FeaturedInteractionHandler.ts	2026-12-03 16:13:44.000000000 +0800
+@@ -33,6 +33,19 @@
+         super(player, FeaturedInteractionHandler.touchEventsNames, FeaturedInteractionHandler.keyEventsNames);
+         this.tag.addEventListener('mouseleave', this.onMouseLeave);
+         this.tag.addEventListener('mouseenter', this.onMouseEnter);
++        this.tag.addEventListener('pointerdown', this.onPointerDown);
++        this.tag.addEventListener('pointerup', this.onPointerUp);
++        this.tag.addEventListener('pointercancel', this.onPointerUp);
++        this.tag.addEventListener('lostpointercapture', this.onPointerUp);
++        document.addEventListener('mouseup', this.onGlobalRelease);
++        window.addEventListener('blur', this.onGlobalRelease);
++        try {
++            if (window.top && window.top !== window && window.top.document) {
++                window.top.document.addEventListener('mouseup', this.onGlobalRelease);
++            }
++        } catch (e) {
++            // cross-origin parent: nothing we can do
++        }
+     }
+ 
+     public buildScrollEvent(event: WheelEvent, screenInfo: ScreenInfo): ScrollControlMessage[] {
+@@ -113,20 +126,57 @@
+     private onMouseEnter = (): void => {
+         this.over = true;
+     };
++
++    private onPointerDown = (event: PointerEvent): void => {
++        try {
++            this.tag.setPointerCapture(event.pointerId);
++        } catch (e) {
++            // ignore
++        }
++    };
++
++    private onPointerUp = (): void => {
++        this.releaseTouches();
++    };
+     private onMouseLeave = (): void => {
+         this.lastPosition = undefined;
+         this.over = false;
++        this.releaseTouches();
++    };
++
++    private onGlobalRelease = (): void => {
++        this.releaseTouches();
++    };
++
++    private releaseTouches(): void {
++        if (!this.storedFromMouseEvent.size) {
++            return;
++        }
+         this.storedFromMouseEvent.forEach((message) => {
+             this.listener.sendMessage(InteractionHandler.createEmulatedMessage(MotionEvent.ACTION_UP, message));
+         });
+         this.storedFromMouseEvent.clear();
+         this.clearCanvas();
+-    };
++    }
+ 
+     public release(): void {
+         super.release();
+         this.tag.removeEventListener('mouseleave', this.onMouseLeave);
+         this.tag.removeEventListener('mouseenter', this.onMouseEnter);
++        this.tag.removeEventListener('pointerdown', this.onPointerDown);
++        this.tag.removeEventListener('pointerup', this.onPointerUp);
++        this.tag.removeEventListener('pointercancel', this.onPointerUp);
++        this.tag.removeEventListener('lostpointercapture', this.onPointerUp);
++        document.removeEventListener('mouseup', this.onGlobalRelease);
++        window.removeEventListener('blur', this.onGlobalRelease);
++        try {
++            if (window.top && window.top !== window && window.top.document) {
++                window.top.document.removeEventListener('mouseup', this.onGlobalRelease);
++            }
++        } catch (e) {
++            // ignore
++        }
++        this.releaseTouches();
+         this.storedFromMouseEvent.clear();
+     }
+ }
+diff -ruN -x package-lock.json a/src/app/interactionHandler/InteractionHandler.ts b/src/app/interactionHandler/InteractionHandler.ts
+--- a/src/app/interactionHandler/InteractionHandler.ts	2026-09-30 14:19:06.000000000 +0800
++++ b/src/app/interactionHandler/InteractionHandler.ts	2026-12-03 16:13:44.000000000 +0800
+@@ -216,7 +216,8 @@
+         let touchY = event.clientY - rect.top;
+         let invalid = false;
+         if (touchX < 0 || touchX > clientWidth || touchY < 0 || touchY > clientHeight) {
+-            invalid = true;
++            touchX = Math.min(Math.max(touchX, 0), clientWidth);
++            touchY = Math.min(Math.max(touchY, 0), clientHeight);
+         }
+         const eps = 1e5;
+         const ratio = width / height;
+@@ -226,7 +227,7 @@
+             const realHeight = Math.ceil(clientWidth / ratio);
+             const top = (clientHeight - realHeight) / 2;
+             if (touchY < top || touchY > top + realHeight) {
+-                invalid = true;
++                touchY = Math.min(Math.max(touchY, top), top + realHeight);
+             }
+             touchY -= top;
+             clientHeight = realHeight;
+@@ -234,19 +235,16 @@
+             const realWidth = Math.ceil(clientHeight * ratio);
+             const left = (clientWidth - realWidth) / 2;
+             if (touchX < left || touchX > left + realWidth) {
+-                invalid = true;
++                touchX = Math.min(Math.max(touchX, left), left + realWidth);
+             }
+             touchX -= left;
+             clientWidth = realWidth;
+         }
+-        const x = (touchX * width) / clientWidth;
+-        const y = (touchY * height) / clientHeight;
++        const x = Math.min(Math.max((touchX * width) / clientWidth, 0), width);
++        const y = Math.min(Math.max((touchY * height) / clientHeight, 0), height);
+         const size = new Size(width, height);
+         const point = new Point(x, y);
+         const position = new Position(point, size);
+-        if (x < 0 || y < 0 || x > width || y > height) {
+-            invalid = true;
+-        }
+         return {
+             client: {
+                 width: clientWidth,
+diff -ruN -x package-lock.json a/src/app/player/BasePlayer.ts b/src/app/player/BasePlayer.ts
+--- a/src/app/player/BasePlayer.ts	2026-09-30 14:19:06.000000000 +0800
++++ b/src/app/player/BasePlayer.ts	2026-12-03 12:17:48.000000000 +0800
+@@ -227,6 +227,24 @@
+         return parsedValue;
+     }
+ 
++    private static applyNativeBounds(settings: VideoSettings, displayInfo?: DisplayInfo): VideoSettings {
++        if (!displayInfo || !displayInfo.size || settings.bounds) {
++            return settings;
++        }
++        return new VideoSettings({
++            crop: settings.crop,
++            bitrate: settings.bitrate,
++            bounds: displayInfo.size,
++            maxFps: settings.maxFps,
++            iFrameInterval: settings.iFrameInterval,
++            sendFrameMeta: settings.sendFrameMeta,
++            lockedVideoOrientation: settings.lockedVideoOrientation,
++            displayId: settings.displayId,
++            codecOptions: settings.codecOptions,
++            encoderName: settings.encoderName,
++        });
++    }
++
+     public static getVideoSettingFromStorage(
+         preferred: VideoSettings,
+         storageKeyPrefix: string,
+@@ -234,7 +252,7 @@
+         displayInfo?: DisplayInfo,
+     ): VideoSettings {
+         if (!window.localStorage) {
+-            return preferred;
++            return this.applyNativeBounds(preferred, displayInfo);
+         }
+         const saved = this.getFromStorageCompat(storageKeyPrefix, udid, displayInfo);
+         if (!saved) {
+diff -ruN -x package-lock.json a/src/app/player/MsePlayer.ts b/src/app/player/MsePlayer.ts
+--- a/src/app/player/MsePlayer.ts	2026-09-30 14:19:06.000000000 +0800
++++ b/src/app/player/MsePlayer.ts	2026-12-03 12:21:05.000000000 +0800
+@@ -16,12 +16,12 @@
+ };
+ 
+ export class MsePlayer extends BasePlayer {
+-    public static readonly storageKeyPrefix = 'MseDecoder';
++    public static readonly storageKeyPrefix = 'MseDecoder2';
+     public static readonly playerFullName = 'H264 Converter';
+     public static readonly playerCodeName = 'mse';
+     public static readonly preferredVideoSettings: VideoSettings = new VideoSettings({
+         lockedVideoOrientation: -1,
+-        bitrate: 7340032,
++        bitrate: 8000000,
+         maxFps: 60,
+         iFrameInterval: 10,
+         bounds: new Size(720, 720),
+diff -ruN -x package-lock.json a/src/app/ui/SvgImage.ts b/src/app/ui/SvgImage.ts
+--- a/src/app/ui/SvgImage.ts	2026-09-30 14:19:06.000000000 +0800
++++ b/src/app/ui/SvgImage.ts	2026-12-03 11:50:06.000000000 +0800
+@@ -36,6 +36,7 @@
+     ARROW_BACK,
+     TOGGLE_ON,
+     TOGGLE_OFF,
++    ROTATE,
+ }
+ 
+ export default class SvgImage {
+@@ -78,6 +79,8 @@
+                 return ToggleOnSVG;
+             case Icon.TOGGLE_OFF:
+                 return ToggleOffSVG;
++            case Icon.ROTATE:
++                return '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32z"/><path d="M7.78 3.05c-1.06 0-2.06.41-2.81 1.16L1.16 8.03A3.98 3.98 0 0 0 0 10.86c0 1.06.41 2.06 1.16 2.81l6.19 6.19a3.98 3.98 0 0 0 2.81 1.16c1.06 0 2.06-.41 2.81-1.16l3.81-3.81L7.78 3.05z"/><path d="M12 24c3.24 0 6.19-1.28 8.36-3.35l-1.42-1.42A9.95 9.95 0 0 1 12 21.5c-3.13 0-5.98-1.44-7.83-3.67l-1.42 1.42A11.94 11.94 0 0 0 12 24z"/></svg>';
+             default:
+                 return '';
+         }
+diff -ruN -x package-lock.json a/src/server/services/HttpServer.ts b/src/server/services/HttpServer.ts
+--- a/src/server/services/HttpServer.ts	2026-09-30 14:19:06.000000000 +0800
++++ b/src/server/services/HttpServer.ts	2026-12-03 16:24:56.000000000 +0800
+@@ -127,7 +127,7 @@
+                 server = http.createServer(options, currentApp);
+             }
+             this.servers.push({ server, port });
+-            server.listen(port, () => {
++            server.listen(port, '127.0.0.1', () => {
+                 Utils.printListeningMsg(proto, port, PATHNAME);
+             });
+         });

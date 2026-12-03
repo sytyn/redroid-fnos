@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "redroid.main": {
+      "title": "Redroid 安卓",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/redroid",
+      "gatewaySocket": "app.sock",
+      "url": "/app/redroid/",
+      "allUsers": true
+    }
+  }
+}

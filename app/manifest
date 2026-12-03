@@ -1,0 +1,14 @@
+appname               = redroid
+version               = 1.1.0
+display_name          = Redroid 安卓
+desc                  = fnOS 上的安卓容器控制台：按需启停不同 Android 版本、自定义分辨率、网页串流。
+platform              = arm
+source                = thirdparty
+maintainer            = sytyn
+distributor           = sytyn
+desktop_uidir         = ui
+desktop_applaunchname = redroid.main
+service_port          = 5556
+checkport             = false
+ctl_stop              = true
+os_min_version        = 1.2.0

@@ -1,0 +1,631 @@
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const net = require('net');
+const { execFile, spawn } = require('child_process');
+
+const PREFIX = '/app/redroid';
+const APPDEST = process.env.TRIM_APPDEST || '/target';
+const SOCK = process.env.SOCK || path.join(APPDEST, 'app.sock');
+const DATA = process.env.DATA_DIR || '/data';
+const CONF = path.join(DATA, 'console');
+const INST_FILE = path.join(CONF, 'instances.json');
+const SET_FILE = path.join(CONF, 'settings.json');
+const PUBLIC = path.join(__dirname, 'public');
+const ALLOW_NOAUTH = process.env.ALLOW_NOAUTH === '1';
+const DOCKER = process.env.DOCKER_BIN || 'docker';
+
+const ENV = Object.assign({}, process.env, {
+  PATH: '/usr/local/bin:/usr/local/sbin:/usr/bin:/bin:/usr/sbin:/sbin',
+});
+
+const CATALOG = [
+  { android: '8.1', image: 'redroid/redroid:8.1.0-latest', gpu: 'guest', verified: false },
+  { android: '9', image: 'redroid/redroid:9.0.0-latest', gpu: 'guest', verified: false },
+  { android: '10', image: 'redroid/redroid:10.0.0-latest', gpu: 'guest', verified: true },
+  { android: '11', image: 'redroid/redroid:11.0.0-latest', gpu: 'guest', verified: false },
+  { android: '12', image: 'redroid/redroid:12.0.0_64only-latest', gpu: 'guest', verified: true },
+  { android: '12 (RK3588)', image: 'iceblacktea/redroid-arm64:12.0.0-250116', gpu: 'mali', verified: true },
+  { android: '13', image: 'redroid/redroid:13.0.0-latest', gpu: 'guest', verified: false },
+  { android: '13 (RK3588)', image: 'cnflysky/redroid-rk3588:lineage-20', gpu: 'mali', verified: true },
+  { android: '14', image: 'redroid/redroid:14.0.0_64only-latest', gpu: 'guest', verified: true },
+  { android: '15', image: 'redroid/redroid:15.0.0_64only-latest', gpu: 'guest', verified: true },
+  { android: '16', image: 'redroid/redroid:16.0.0_64only-latest', gpu: 'guest', verified: true },
+];
+
+// ---------------------------------------------------------------- utils
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function docker(args, timeout = 120000) {
+  return new Promise((resolve) => {
+    execFile(DOCKER, args, { env: ENV, timeout, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        resolve({ ok: !err, code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: stdout || '', stderr: stderr || '' });
+      });
+  });
+}
+
+async function ensureDir(p) { await fsp.mkdir(p, { recursive: true }); }
+
+async function readJson(file, fallback) {
+  try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch { return fallback; }
+}
+async function writeJson(file, obj) {
+  await ensureDir(path.dirname(file));
+  const tmp = file + '.tmp';
+  await fsp.writeFile(tmp, JSON.stringify(obj, null, 2));
+  await fsp.rename(tmp, file);
+}
+
+// ---------------------------------------------------------------- state
+let instances = [];
+let settings = { singleInstance: true, exposeWss: false };
+
+async function loadState() {
+  await ensureDir(CONF);
+  instances = await readJson(INST_FILE, null) || null;
+  settings = Object.assign({ singleInstance: true, exposeWss: false }, await readJson(SET_FILE, {}));
+  if (!instances) {
+    instances = [
+      { id: 'android13', name: 'Android 13', image: 'cnflysky/redroid-rk3588:lineage-20', gpu: 'mali', width: 1920, height: 1080, dpi: 320, fps: 60, port: 5556, dataDir: path.join(DATA, 'android') },
+      { id: 'android16', name: 'Android 16', image: 'redroid/redroid:16.0.0_64only-latest', gpu: 'guest', width: 1080, height: 1920, dpi: 320, fps: 30, port: 5572, dataDir: path.join(DATA, 'android16') },
+      { id: 'android15', name: 'Android 15', image: 'redroid/redroid:15.0.0_64only-latest', gpu: 'guest', width: 1080, height: 1920, dpi: 320, fps: 30, port: 5571, dataDir: path.join(DATA, 'android15') },
+      { id: 'android12m', name: 'Android 12 (Mali)', image: 'iceblacktea/redroid-arm64:12.0.0-250116', gpu: 'mali', width: 1080, height: 1920, dpi: 320, fps: 60, port: 5563, dataDir: path.join(DATA, 'android12m') },
+      { id: 'android10', name: 'Android 10', image: 'redroid/redroid:10.0.0-latest', gpu: 'guest', width: 1080, height: 1920, dpi: 320, fps: 30, port: 5570, dataDir: path.join(DATA, 'android10') },
+    ];
+    await saveInstances();
+  }
+  for (const i of instances) if (!i.container) i.container = 'redroid-' + i.id;
+}
+
+async function saveInstances() { await writeJson(INST_FILE, instances); }
+async function saveSettings() { await writeJson(SET_FILE, settings); }
+
+// ---------------------------------------------------------------- docker helpers
+async function dockerContainers() {
+  const r = await docker(['ps', '-a', '--format', '{{.Names}}\t{{.State}}\t{{.Status}}']);
+  const map = {};
+  if (r.ok) {
+    for (const line of r.stdout.split('\n')) {
+      if (!line.trim()) continue;
+      const [name, state, status] = line.split('\t');
+      map[name] = { state, status };
+    }
+  }
+  return map;
+}
+
+async function imageExists(image) {
+  const r = await docker(['image', 'inspect', image]);
+  return r.ok;
+}
+
+async function dockerImages() {
+  const r = await docker(['images', '--format', '{{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.ID}}']);
+  if (!r.ok) return [];
+  return r.stdout.split('\n').filter((l) => l.trim()).map((l) => {
+    const [ref, size, id] = l.split('\t');
+    return { ref, size, id };
+  }).filter((x) => !x.ref.startsWith('<none>'));
+}
+
+// 只认 redroid 系列镜像，排除构建镜像（node、redroid-console、hello-world、cuttlefish 等）
+function isRedroidImage(ref) {
+  const repo = ref.split(':')[0];
+  if (!repo.includes('/')) return false;
+  if (repo === 'redroid-console' || repo.startsWith('redroid-console/')) return false;
+  if (/(^|\/)redroid(-|_|\/)/i.test(repo)) return true;
+  return /(^|\/)redroid$/i.test(repo);
+}
+
+function freePort(from = 5556, to = 5699, used = []) {
+  const taken = new Set(used);
+  try {
+    const tcp = fs.readFileSync('/proc/net/tcp', 'utf8').split('\n').slice(1);
+    for (const line of tcp) {
+      const p = line.trim().split(/\s+/);
+      if (p[1]) taken.add(parseInt(p[1].split(':')[1], 16));
+    }
+  } catch { /* ignore */ }
+  for (let p = from; p <= to; p++) if (!taken.has(p)) return p;
+  return null;
+}
+
+// ---------------------------------------------------------------- tasks
+const tasks = new Map();
+
+function newTask(kind) {
+  const t = { id: crypto.randomUUID(), kind, state: 'running', step: '', steps: [], logs: [], error: null, t0: Date.now() };
+  tasks.set(t.id, t);
+  if (tasks.size > 60) tasks.delete(tasks.keys().next().value);
+  return t;
+}
+function step(t, name, msg) {
+  t.step = name;
+  t.steps.push({ name, msg: msg || '', ts: Date.now() });
+  if (msg) t.logs.push(`[${new Date().toLocaleTimeString()}] ${msg}`);
+}
+function log(t, msg) { t.logs.push(`[${new Date().toLocaleTimeString()}] ${msg}`); }
+function fail(t, code, msg) { t.state = 'error'; t.error = { code, msg }; t.logs.push(`[错误] ${msg}`); }
+
+// ---------------------------------------------------------------- instance ops
+const locks = new Map();
+function withLock(key, fn) {
+  const prev = locks.get(key) || Promise.resolve();
+  const run = prev.then(fn, fn);
+  locks.set(key, run.then(() => {}, () => {}));
+  return run;
+}
+
+function findInst(id) { return instances.find((i) => i.id === id); }
+
+function buildCreateArgs(inst) {
+  const args = ['create', '--name', inst.container, '--privileged',
+    '-p', `${inst.port}:5555`, '-v', `${inst.dataDir}:/data`, '--restart', 'no'];
+  if (inst.gpu === 'mali') args.push('--device', '/dev/mali0:/dev/mali0');
+  if (fs.existsSync('/dev/ashmem')) args.push('--device', '/dev/ashmem:/dev/ashmem');
+  args.push(inst.image,
+    'androidboot.redroid_gpu_mode=' + (inst.gpu === 'mali' ? 'mali' : 'guest'),
+    'androidboot.redroid_width=' + inst.width,
+    'androidboot.redroid_height=' + inst.height,
+    'androidboot.redroid_dpi=' + inst.dpi,
+    'androidboot.redroid_fps=' + inst.fps,
+    'androidboot.use_memfd=true',
+    'androidboot.redroid_adbd_bind_eth0=0',
+    'ro.adb.secure=0');
+  return args;
+}
+
+async function stopContainer(name) {
+  const c = await dockerContainers();
+  if (!c[name] || c[name].state !== 'running') return;
+  await docker(['exec', name, 'sync'], 15000);
+  await docker(['stop', '-t', '20', name], 45000);
+}
+
+async function startInstance(id) {
+  const inst = findInst(id);
+  const t = newTask('start');
+  if (!inst) { fail(t, 'NOT_FOUND', '实例不存在'); return t; }
+  t.instId = id;
+
+  withLock(id, async () => {
+    try {
+      step(t, 'image', '检查镜像 ' + inst.image);
+      if (!await imageExists(inst.image)) {
+        fail(t, 'IMAGE_MISSING', '镜像未下载：' + inst.image + '，请先到「镜像仓库」拉取');
+        return;
+      }
+
+      if (settings.singleInstance) {
+        const c = await dockerContainers();
+        for (const other of instances) {
+          if (other.id === id) continue;
+          if (c[other.container] && c[other.container].state === 'running') {
+            step(t, 'stop-others', '单实例模式：停止 ' + other.name);
+            await stopContainer(other.container);
+          }
+        }
+      }
+
+      const c = await dockerContainers();
+      step(t, 'create', '创建容器 ' + inst.container);
+      await ensureDir(inst.dataDir);
+      if (!c[inst.container]) {
+        const r = await docker(buildCreateArgs(inst), 120000);
+        if (!r.ok) { fail(t, 'CREATE_FAILED', (r.stderr || r.stdout).trim()); return; }
+      } else if (c[inst.container].state === 'running') {
+        log(t, '容器已在运行');
+      }
+
+      step(t, 'start', '启动容器');
+      const r2 = await docker(['start', inst.container], 60000);
+      if (!r2.ok) { fail(t, 'START_FAILED', (r2.stderr || r2.stdout).trim()); return; }
+
+      await sleep(1500);
+      const runState = await docker(['inspect', '-f', '{{.State.Running}}', inst.container]);
+      if (runState.stdout.trim() !== 'true') {
+        const lg = await docker(['logs', '--tail', '40', inst.container]);
+        log(t, (lg.stdout + lg.stderr).slice(-4000) || '（容器无输出）');
+        fail(t, 'CONTAINER_EXITED', '容器启动后立即退出，查看日志');
+        return;
+      }
+
+      step(t, 'adb', '等待 ADB 连接');
+      for (let i = 0; i < 150; i++) {
+        const c1 = await docker(['exec', inst.container, 'getprop', 'sys.boot_completed'], 15000);
+        if (c1.ok && c1.stdout.trim() === '1') {
+          step(t, 'ready', '系统已启动');
+          await adbConnect(inst.port);
+          t.state = 'done';
+          t.doneAt = Date.now();
+          return;
+        }
+        await sleep(2000);
+      }
+      fail(t, 'BOOT_TIMEOUT', '300 秒内未完成启动，检查设备 logcat');
+    } catch (e) {
+      fail(t, 'EXCEPTION', String(e && e.message || e));
+    }
+  });
+
+  return t;
+}
+
+async function stopInstance(id) {
+  const inst = findInst(id);
+  const t = newTask('stop');
+  if (!inst) { fail(t, 'NOT_FOUND', '实例不存在'); return t; }
+  withLock(id, async () => {
+    step(t, 'stop', '停止 ' + inst.name);
+    await stopContainer(inst.container);
+    await adbDisconnect(inst.port);
+    step(t, 'done', '已停止');
+    t.state = 'done';
+  });
+  return t;
+}
+
+// ---------------------------------------------------------------- ws-scrcpy
+const WSS_PORT = 18000;
+const EXPOSE_PORT = 8000;
+const WSS_NODE = '/opt/node16/node';
+const WSS_DIR = '/wss';
+let wssProc = null;
+let exposeServer = null;
+
+function applyExpose() {
+  if (settings.exposeWss) {
+    if (!exposeServer) {
+      exposeServer = net.createServer((sock) => {
+        const up = net.connect(WSS_PORT, '127.0.0.1');
+        sock.on('error', () => up.destroy());
+        up.on('error', () => sock.destroy());
+        sock.pipe(up);
+        up.pipe(sock);
+      });
+      exposeServer.on('error', (e) => {
+        console.log('[expose] error ' + e.message);
+        exposeServer = null;
+      });
+      exposeServer.listen(EXPOSE_PORT, '0.0.0.0', () => console.log('[expose] 8000 on'));
+    }
+  } else if (exposeServer) {
+    exposeServer.close();
+    exposeServer = null;
+    console.log('[expose] 8000 off');
+  }
+}
+
+function startWss() {
+  if (wssProc) { try { wssProc.kill('SIGKILL'); } catch { /* ignore */ } }
+  wssProc = spawn(WSS_NODE, [path.join(WSS_DIR, 'index.js')], {
+    cwd: WSS_DIR,
+    env: Object.assign({}, process.env, { WS_SCRCPY_CONFIG: path.join(WSS_DIR, 'config.yml') }),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const pipe = (d) => process.stdout.write('[wss] ' + d);
+  wssProc.stdout.on('data', pipe);
+  wssProc.stderr.on('data', pipe);
+  wssProc.on('exit', (code) => {
+    console.log('[wss] exited code=' + code);
+    wssProc = null;
+    setTimeout(startWss, 3000);
+  });
+}
+
+function stripStream(url) {
+  let rest = url;
+  if (rest.startsWith(PREFIX)) rest = rest.slice(PREFIX.length);
+  if (rest.startsWith('/s')) rest = rest.slice(2);
+  return rest || '/';
+}
+
+function proxyHttp(req, res, upstreamPath) {
+  const headers = Object.assign({}, req.headers, { host: '127.0.0.1:' + WSS_PORT });
+  const up = http.request({ host: '127.0.0.1', port: WSS_PORT, method: req.method, path: upstreamPath, headers }, (r) => {
+    res.writeHead(r.statusCode || 502, r.headers);
+    r.pipe(res);
+  });
+  up.on('error', () => {
+    if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('ws-scrcpy 尚未就绪，请稍后重试');
+  });
+  req.pipe(up);
+}
+
+function proxyUpgrade(req, socket, head) {
+  const upstreamPath = stripStream(req.url);
+  const up = net.connect(WSS_PORT, '127.0.0.1', () => {
+    const lines = [req.method + ' ' + upstreamPath + ' HTTP/1.1'];
+    for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      lines.push(req.rawHeaders[i] + ': ' + req.rawHeaders[i + 1]);
+    }
+    up.write(lines.join('\r\n') + '\r\n\r\n');
+    if (head && head.length) up.write(head);
+    up.pipe(socket);
+    socket.pipe(up);
+  });
+  up.on('error', () => socket.destroy());
+  socket.on('error', () => up.destroy());
+}
+
+function adbExec(args, timeout = 15000) {
+  return new Promise((resolve) => {
+    execFile('adb', args, { env: ENV, timeout }, (err, stdout, stderr) => {
+      resolve({ ok: !err, stdout: stdout || '', stderr: stderr || '' });
+    });
+  });
+}
+
+async function adbConnect(port) {
+  await adbExec(['connect', '127.0.0.1:' + port]);
+}
+
+async function adbDisconnect(port) {
+  await adbExec(['disconnect', '127.0.0.1:' + port]);
+}
+
+function checkPort(port) {  return new Promise((resolve) => {
+    const s = net.connect(port, '127.0.0.1');
+    const done = (v) => { try { s.destroy(); } catch { /* ignore */ } resolve(v); };
+    s.setTimeout(400);
+    s.once('connect', () => done(true));
+    s.once('timeout', () => done(false));
+    s.once('error', () => done(false));
+  });
+}
+
+// ---------------------------------------------------------------- http
+function json(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
+function readBody(req, limit = 32 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(new Error('body too large')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+
+async function serveStatic(res, urlPath) {
+  let rel = urlPath === '/' ? '/index.html' : urlPath;
+  const file = path.join(PUBLIC, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
+  if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end('forbidden'); }
+  try {
+    const data = await fsp.readFile(file);
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(data);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('404');
+  }
+}
+
+function userOf(req) {
+  return {
+    uid: req.headers['x-trim-userid'] || null,
+    isAdmin: req.headers['x-trim-isadmin'] === 'true',
+    name: req.headers['x-trim-username'] || null,
+  };
+}
+
+async function api(req, res, route, query) {
+  const u = userOf(req);
+  if (!u.uid && !ALLOW_NOAUTH) return json(res, 401, { error: 'UNAUTHENTICATED', msg: '请从飞牛桌面打开本应用' });
+
+  const method = req.method;
+
+  if (route === '/api/state' && method === 'GET') {
+    const [c, imgs] = await Promise.all([dockerContainers(), dockerImages()]);
+    const list = instances.map((i) => {
+      const rt = c[i.container];
+      return Object.assign({}, i, {
+        state: rt ? (rt.state === 'running' ? 'running' : 'stopped') : 'missing',
+        status: rt ? rt.status : '',
+      });
+    });
+    return json(res, 200, {
+      ok: true, user: u, settings, instances: list, catalog: CATALOG,
+      system: systemInfo(), prefix: PREFIX, wss: { ready: await checkPort(WSS_PORT) },
+      images: imgs.filter((i) => isRedroidImage(i.ref)),
+    });
+  }
+
+  if (route === '/api/system' && method === 'GET') return json(res, 200, systemInfo());
+
+  if (route === '/api/settings' && method === 'PATCH') {
+    if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
+    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+    if (typeof body.singleInstance === 'boolean') settings.singleInstance = body.singleInstance;
+    if (typeof body.exposeWss === 'boolean') settings.exposeWss = body.exposeWss;
+    await saveSettings();
+    applyExpose();
+    return json(res, 200, { ok: true, settings });
+  }
+
+  if (route === '/api/instances' && method === 'POST') {
+    if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
+    const b = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+    if (!b.image) return json(res, 400, { error: 'BAD_REQUEST', msg: '缺少镜像' });
+    if (!await imageExists(b.image)) return json(res, 400, { error: 'IMAGE_MISSING', msg: '镜像未下载' });
+    const id = (b.id || 'a' + Date.now().toString(36)).replace(/[^a-z0-9_-]/gi, '');
+    const port = b.port || freePort(5556, 5699, instances.map((i) => i.port));
+    if (!port) return json(res, 400, { error: 'NO_PORT', msg: '没有空闲端口' });
+    const inst = {
+      id, name: b.name || ('Android ' + id), image: b.image,
+      gpu: b.gpu === 'mali' ? 'mali' : 'guest',
+      width: +b.width || 1080, height: +b.height || 1920, dpi: +b.dpi || 320, fps: +b.fps || 30,
+      port: +port, dataDir: b.dataDir || path.join(DATA, id), container: 'redroid-' + id,
+    };
+    instances.push(inst);
+    await saveInstances();
+    return json(res, 200, { ok: true, instance: inst });
+  }
+
+  let m;
+  if ((m = route.match(/^\/api\/instances\/([\w-]+)$/))) {
+    const inst = findInst(m[1]);
+    if (!inst) return json(res, 404, { error: 'NOT_FOUND' });
+    if (method === 'PATCH') {
+      if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
+      const b = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      for (const k of ['name', 'width', 'height', 'dpi', 'fps', 'gpu', 'port']) {
+        if (b[k] !== undefined) inst[k] = (k === 'name' || k === 'gpu') ? b[k] : +b[k];
+      }
+      await saveInstances();
+      return json(res, 200, { ok: true, instance: inst, note: '分辨率/端口变更需重启容器生效' });
+    }
+    if (method === 'DELETE') {
+      if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
+      await docker(['rm', '-f', inst.container]);
+      instances = instances.filter((i) => i.id !== inst.id);
+      await saveInstances();
+      return json(res, 200, { ok: true });
+    }
+  }
+
+  if ((m = route.match(/^\/api\/instances\/([\w-]+)\/(start|stop|restart)$/)) && method === 'POST') {
+    if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
+    const inst = findInst(m[1]);
+    if (!inst) return json(res, 404, { error: 'NOT_FOUND' });
+    if (m[2] === 'stop') return json(res, 200, { task: (await stopInstance(inst.id)).id });
+    if (m[2] === 'restart') {
+      await stopContainer(inst.container);
+      return json(res, 200, { task: (await startInstance(inst.id)).id });
+    }
+    return json(res, 200, { task: (await startInstance(inst.id)).id });
+  }
+
+  if ((m = route.match(/^\/api\/instances\/([\w-]+)\/(key|rotate)$/)) && method === 'POST') {
+    if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
+    const inst = findInst(m[1]);
+    if (!inst) return json(res, 404, { error: 'NOT_FOUND' });
+    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+    const dev = '127.0.0.1:' + inst.port;
+    if (m[2] === 'key') {
+      const codes = { back: 4, home: 3, recents: 187, power: 26, volup: 24, voldown: 25, menu: 82, wake: 224, sleep: 223 };
+      const code = codes[body.key] !== undefined ? codes[body.key] : parseInt(body.key, 10);
+      if (!code) return json(res, 400, { error: 'BAD_KEY' });
+      await adbConnect(inst.port);
+      const r = await adbExec(['-s', dev, 'shell', 'input', 'keyevent', String(code)], 20000);
+      return json(res, 200, { ok: r.ok, out: (r.stdout + r.stderr).trim() });
+    }
+    await adbConnect(inst.port);
+    let next = 1;
+    if (body.mode === 'toggle') {
+      const cur = await adbExec(['-s', dev, 'shell', 'settings', 'get', 'system', 'user_rotation'], 15000);
+      next = (cur.stdout || '').trim() === '1' ? 0 : 1;
+    } else if (body.mode === 'portrait') {
+      next = 0;
+    }
+    await adbExec(['-s', dev, 'shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'], 15000);
+    const r = await adbExec(['-s', dev, 'shell', 'settings', 'put', 'system', 'user_rotation', String(next)], 15000);
+    return json(res, 200, { ok: r.ok, rotation: next });
+  }
+
+  if ((m = route.match(/^\/api\/tasks\/([\w-]+)$/)) && method === 'GET') {
+    const t = tasks.get(m[1]);
+    if (!t) return json(res, 404, { error: 'NOT_FOUND' });
+    return json(res, 200, { id: t.id, state: t.state, step: t.step, steps: t.steps, logs: t.logs, error: t.error });
+  }
+
+  if ((m = route.match(/^\/api\/instances\/([\w-]+)\/logs$/)) && method === 'GET') {
+    const inst = findInst(m[1]);
+    if (!inst) return json(res, 404, { error: 'NOT_FOUND' });
+    const tail = String(query.get('tail') || 200);
+    const c = await dockerContainers();
+    const rt = c[inst.container];
+    if (!rt) return json(res, 200, { ok: true, logs: '容器尚未创建，启动实例后这里会显示设备日志。' });
+    if (rt.state !== 'running') {
+      const r = await docker(['logs', '--tail', tail, inst.container]);
+      const out = (r.stdout + r.stderr).trim();
+      return json(res, 200, { ok: true, logs: out || `容器已停止（${rt.status}）` });
+    }
+    await adbConnect(inst.port);
+    const lg = await adbExec(['-s', '127.0.0.1:' + inst.port, 'logcat', '-d', '-t', tail], 25000);
+    if (lg.ok && lg.stdout.trim()) return json(res, 200, { ok: true, logs: lg.stdout.slice(-24000) });
+    const r = await docker(['logs', '--tail', tail, inst.container]);
+    return json(res, 200, { ok: true, logs: (r.stdout + r.stderr).trim() || '（暂无日志）' });
+  }
+
+  return json(res, 404, { error: 'NOT_FOUND', route });
+}
+
+function systemInfo() {
+  let free = 0, total = 0;
+  try { const s = fs.statfsSync(DATA); free = s.bavail * s.bsize; total = s.blocks * s.bsize; } catch { /* ignore */ }
+  return {
+    memTotal: os.totalmem(), memFree: os.freemem(),
+    diskTotal: total, diskFree: free,
+    mali: fs.existsSync('/dev/mali0'),
+    arch: os.arch(), cpus: os.cpus().length,
+  };
+}
+
+// ---------------------------------------------------------------- server
+(async () => {
+  await loadState();
+  await ensureDir(CONF);
+  try { fs.unlinkSync(SOCK); } catch { /* ignore */ }
+
+  const bootContainers = await dockerContainers();
+  for (const i of instances) {
+    if (bootContainers[i.container] && bootContainers[i.container].state === 'running') {
+      adbConnect(i.port);
+    }
+  }
+  applyExpose();
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://x');
+      let p = url.pathname;
+      if (p.startsWith(PREFIX)) p = p.slice(PREFIX.length) || '/';
+      console.log(new Date().toISOString(), req.method, req.url, 'uid=' + (req.headers['x-trim-userid'] || '-'));
+
+      if (p.startsWith('/api/')) return await api(req, res, p, url.searchParams);
+      if (p === '/s' || p.startsWith('/s/')) return proxyHttp(req, res, stripStream(req.url));
+      return await serveStatic(res, p);
+    } catch (e) {
+      json(res, 500, { error: 'INTERNAL', msg: String(e && e.message || e) });
+    }
+  });
+
+  server.on('upgrade', proxyUpgrade);
+
+  async function stopAllInstances() {
+    const c = await dockerContainers();
+    const running = instances.filter((i) => c[i.container] && c[i.container].state === 'running');
+    await Promise.all(running.map((i) => stopContainer(i.container)));
+  }
+
+  process.on('SIGTERM', async () => {
+    if (wssProc) { try { wssProc.kill('SIGKILL'); } catch { /* ignore */ } }
+    try { await stopAllInstances(); } catch { /* ignore */ }
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 28000);
+  });
+  process.on('SIGINT', () => process.emit('SIGTERM'));
+
+  server.listen(SOCK, () => {
+    console.log('listening on', SOCK);
+    try { fs.chmodSync(SOCK, 0o660); } catch { /* ignore */ }
+    setTimeout(startWss, 500);
+  });
+})();

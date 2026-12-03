@@ -1,0 +1,20 @@
+* text=auto eol=lf
+
+*.sh     text eol=lf
+*.patch  text eol=lf
+*.js     text eol=lf
+*.ts     text eol=lf
+*.c      text eol=lf
+*.h      text eol=lf
+*.md     text eol=lf
+*.yml    text eol=lf
+*.yaml   text eol=lf
+*.json   text eol=lf
+*.conf   text eol=lf
+*.cgi    text eol=lf
+cmd/main text eol=lf
+manifest text eol=lf
+
+*.png    binary
+*.PNG    binary
+*.fpk    binary

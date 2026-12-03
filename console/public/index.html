@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redroid 控制台</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#0b2e18" stroke-width="1.9" stroke-linecap="round">
+        <path d="M7 9a5 5 0 0 1 10 0v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z"/>
+        <path d="M8.5 4.5 10 2.5M15.5 4.5 14 2.5"/>
+        <circle cx="9.6" cy="9.2" r=".9" fill="#0b2e18" stroke="none"/>
+        <circle cx="14.4" cy="9.2" r=".9" fill="#0b2e18" stroke="none"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Redroid 控制台</h1>
+      <div class="sub" id="sysline">正在连接…</div>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="btn ghost" id="btnRefresh">刷新</button>
+    <button class="btn primary" id="btnNew">+ 新建实例</button>
+    <label class="switch" title="启动新实例时自动停止其它实例">
+      <input type="checkbox" id="chkSingle">
+      <span>单实例</span>
+    </label>
+    <label class="switch" title="开启后内网可直接访问 http://NAS:8000（无密码，仅调试用）">
+      <input type="checkbox" id="chkExpose">
+      <span>直连 8000</span>
+    </label>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="sidebar">
+    <div class="side-title">实例</div>
+    <div id="list" class="list"></div>
+    <div class="side-foot" id="sideFoot"></div>
+  </aside>
+
+  <section class="panel" id="panel">
+    <div class="empty" id="empty">
+      <div class="empty-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
+          <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+          <path d="M8 9h8M8 13h5"/>
+        </svg>
+      </div>
+      <h2>还没有选中的实例</h2>
+      <p>左侧选择一个实例，或新建一个安卓容器。</p>
+    </div>
+
+    <div class="detail hidden" id="detail">
+      <div class="detail-head">
+        <div>
+          <div class="detail-title" id="dName">—</div>
+          <div class="detail-sub" id="dImage">—</div>
+        </div>
+        <div class="detail-actions">
+          <select id="playerSel" class="tiny-select" title="解码器">
+            <option value="mse">H264 Converter</option>
+            <option value="broadway">Broadway</option>
+            <option value="webcodecs">WebCodecs (需 HTTPS)</option>
+          </select>
+          <button class="btn tiny ghost" id="btnReloadStream">重载</button>
+          <button class="btn primary" id="btnStream">画面</button>
+          <button class="btn" id="btnStart">启动</button>
+          <button class="btn" id="btnStop">停止</button>
+          <button class="btn ghost" id="btnEdit">编辑</button>
+        </div>
+      </div>
+
+      <div class="screen" id="screen">
+        <div class="screen-inner" id="screenIdle">
+          <span class="pill" id="dState">—</span>
+          <p class="hint" id="dHint">实时画面（ws-scrcpy）将在下一阶段接入</p>
+          <code class="adb" id="dAdb">—</code>
+        </div>
+        <iframe class="screen-frame hidden" id="frame" title="ws-scrcpy" allow="clipboard-read; clipboard-write"></iframe>
+        <div class="screen-loading hidden" id="streamLoading">
+          <span class="spin"></span>
+          <span>正在连接画面…</span>
+        </div>
+      </div>
+
+      <div class="meta-grid" id="metaGrid"></div>
+
+      <div class="meta-grid" id="metaGrid"></div>
+
+      <div class="logbox">
+        <div class="loghead">
+          <span>日志</span>
+          <button class="btn tiny ghost" id="btnLog">刷新</button>
+        </div>
+        <pre id="logs">—</pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="modal hidden" id="modal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3 id="mTitle">新建实例</h3>
+      <button class="icon-btn" id="mClose">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="field">
+        <span>镜像</span>
+        <select id="fImage"></select>
+      </label>
+      <label class="field">
+        <span>名称</span>
+        <input id="fName" placeholder="例如 Android 14">
+      </label>
+      <div class="row3">
+        <label class="field"><span>宽</span><input id="fW" type="number" value="1080"></label>
+        <label class="field"><span>高</span><input id="fH" type="number" value="1920"></label>
+        <label class="field"><span>DPI</span><input id="fDpi" type="number" value="320"></label>
+      </div>
+      <div class="row2">
+        <label class="field"><span>FPS</span><input id="fFps" type="number" value="30"></label>
+        <label class="field"><span>端口</span><input id="fPort" type="number" placeholder="自动"></label>
+      </div>
+      <label class="field">
+        <span>渲染</span>
+        <select id="fGpu">
+          <option value="guest">软件渲染（guest）</option>
+          <option value="mali">Mali 硬件渲染</option>
+        </select>
+      </label>
+      <div class="presets">
+        <button data-w="720" data-h="1280">720×1280</button>
+        <button data-w="1080" data-h="1920">1080×1920</button>
+        <button data-w="1080" data-h="2400">1080×2400</button>
+        <button data-w="1280" data-h="720">1280×720</button>
+        <button data-w="1920" data-h="1080">1920×1080</button>
+        <button data-w="2560" data-h="1440">2560×1440</button>
+      </div>
+      <div class="tip" id="mTip"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="mCancel">取消</button>
+      <button class="btn primary" id="mSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

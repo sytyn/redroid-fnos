@@ -1,0 +1,14 @@
+node_modules/
+**/node_modules/
+*.ko
+*.o
+*.cmd
+*.mod
+*.mod.c
+modules.order
+Module.symvers
+.tmp_versions/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

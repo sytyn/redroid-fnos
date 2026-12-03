@@ -1,0 +1,17 @@
+services:
+  console:
+    image: redroid-console:1
+    container_name: redroid-console
+    network_mode: host
+    restart: "no"
+    stop_grace_period: 30s
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /usr/bin/docker:/usr/local/bin/docker:ro
+      - "${TRIM_APPDEST:-/path/to/redroid-app/target}:/target"
+      - /path/to/redroid-data:/data
+      - /dev/mali0:/dev/mali0:ro
+    environment:
+      TRIM_APPDEST: /target
+      DATA_DIR: /data
+      DOCKER_BIN: /usr/local/bin/docker

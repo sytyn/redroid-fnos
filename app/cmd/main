@@ -1,0 +1,47 @@
+#!/bin/bash
+# 由 fnOS 以 root 调用：start / stop / status
+NAME=redroid-console
+IMAGE=redroid-console:1
+DATA=/path/to/redroid-data
+TARGET="${TRIM_APPDEST:-/path/to/redroid-app/target}"
+
+is_running() {
+    [ "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = "true" ]
+}
+
+do_start() {
+    docker rm -f "$NAME" >/dev/null 2>&1
+
+    local args=(-d --name "$NAME" --network host --stop-timeout 30
+        -v /var/run/docker.sock:/var/run/docker.sock
+        -v /usr/bin/docker:/usr/local/bin/docker:ro
+        -v "$TARGET":/target
+        -v "$DATA":/data
+        -e TRIM_APPDEST=/target
+        -e DATA_DIR=/data
+        -e DOCKER_BIN=/usr/local/bin/docker)
+
+    if [ -e /dev/mali0 ]; then
+        args+=(--device /dev/mali0:/dev/mali0)
+    fi
+
+    docker run "${args[@]}" "$IMAGE" >/dev/null
+}
+
+case "$1" in
+    start)
+        do_start || exit 1
+        ;;
+    stop)
+        is_running && { docker stop -t 30 "$NAME" >/dev/null || exit 1; }
+        ;;
+    status)
+        is_running && exit 0
+        exit 3
+        ;;
+    *)
+        echo "未知命令: $1" > "${TRIM_TEMP_LOGFILE:-/dev/null}"
+        exit 1
+        ;;
+esac
+exit 0
