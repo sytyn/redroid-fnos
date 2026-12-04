@@ -103,11 +103,12 @@ bash /path/to/build-aosp13.sh          # JOBS=32 默认
 #   m -j32
 ```
 
-产物：
+产物（增量重建约 2-3 分钟，含自动打 tar）：
 
 ```
 out/target/product/redroid_arm64/system.img
 out/target/product/redroid_arm64/vendor.img
+/path/to/aosp-images/system-cur.tgz + vendor-cur.tgz   # 供 fnOS 导入
 ```
 
 ## 打包为 docker 镜像（关键：保留权限位）
@@ -132,7 +133,7 @@ tar --xattrs -cf ../all.tar .
 sudo docker import -c 'ENTRYPOINT ["/init", "androidboot.hardware=redroid"]' ../all.tar redroid/redroid:13.0.0-sytyn
 ```
 
-## 自含镜像的 5 个源码补丁（`folding-patch.py` 已自动做）
+## 自含镜像的 6 个源码补丁（`folding-patch.py` 已自动做）
 
 裸 AOSP + redroid 补丁直接出的镜像在 fnOS 上起不来，缺的东西都在
 `patches/aosp-mali/folding-patch.py` 里折回源码树：
@@ -142,12 +143,18 @@ sudo docker import -c 'ENTRYPOINT ["/init", "androidboot.hardware=redroid"]' ../
    `get_rk_board_platform()` 会 assert 崩溃。
 2. 同文件 `BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true` ——
    注意必须放 **BoardConfig**（product makefile 是 node 导入，设了无效）。
-3. `device/redroid/manifest.xml` —— mapper 声明 2.1+**4.0**、注册 AIDL
-   `IAllocator/default`（arm.so 是薄壳，实际 dlopen bifrost 实现）。
-4. mali.mk 增加 dlopen 依赖拷贝：`libgpudataproducer.so`（bifrost
-   allocator 链接它）、`libbacktrace/libutilscallstack/libdmabufheap/
-   libgralloctypes/mapper@4.0/common@1.2/arm.graphics-V3-ndk`。
-5. `ro.board.platform=rk3588` 进 redroid.prop。
+3. `device/redroid/manifest.xml` —— mapper 声明 2.1+**4.0**。
+4. `device/redroid/manifest_allocator.xml`（AIDL allocator，经
+   `DEVICE_MANIFEST_FILE` 挂为 fragment）—— **路径必须写顶层相对路径**，
+   该变量不被 product 配置展开；且 AIDL 项放主 manifest 会被
+   `split_fqname_hierarchy` 剥掉 fqname，必须用 fragment。
+5. mali.mk 追加 dlopen 依赖（libgpudataproducer、libbacktrace、
+   libutilscallstack、libdmabufheap、libgralloctypes、mapper@4.0、
+   common@1.2、arm.graphics-V3-ndk 64+32 位）与 `libdrm_stack.so`
+   （SONAME=libdrm.so.2，mali.rc 开机 symlink 成 libdrm.so/.so.2）。
+6. 容器蓝牙崩溃修复：redroid.mk 移除 `android.hardware.bluetooth@1.1`
+   声明与 sim 服务（osi alarm.cc 在容器里 CHECK 失败，com.android.bluetooth
+   无限重启）；`bluetooth.disabled=true` 进 redroid.prop。
 
 ## 验证 Mali（已实测通过）
 
@@ -155,7 +162,7 @@ sudo docker import -c 'ENTRYPOINT ["/init", "androidboot.hardware=redroid"]' ../
 sudo docker run -d --name t --privileged --device /dev/mali0 \
   -v /path/to/redroid-13m/data:/data -p 5599:5555 \
   redroid/redroid:13.0.0-sytyn \
-  androidboot.redroid_gpu_mode=mali androidboot.use_memfd=0 ro.adb.secure=0
+  androidboot.redroid_gpu_mode=mali androidboot.use_memfd=false ro.adb.secure=0
 
 sudo docker exec t sh -c "getprop sys.boot_completed"   # 1
 sudo docker exec t sh -c "getprop ro.hardware.egl"      # mali
@@ -163,6 +170,21 @@ sudo docker exec t sh -c "getprop sys.gmali.version"    # g18p0-01eac0-2
 sudo docker exec t sh -c "dumpsys SurfaceFlinger | grep GLES"
 # GLES: ARM, Mali-G610, OpenGL ES 3.2 v1.g18p0-01eac0...
 ```
+
+注意 `androidboot.use_memfd=false`：mali 模式必须走 dma_heap/ion，
+memfd 会让 bifrost gralloc 分配失败（控制台的 `buildCreateArgs` 已按
+gpu 模式区分）。`dumpsys | grep` 报 "Broken pipe" 是 dumpsys 输出被提前
+关闭的无害提示，不是错误。
+
+## 最终交付状态（2026-12-04）
+
+- 镜像 `redroid/redroid:13.0.0-sytyn`（1.67GB），boot_completed=1、
+  crash buffer 0 条、QuickstepLauncher 获焦、Mali-G610 GLES3.2。
+- 验证容器 `redroid-13aosp`（restart=unless-stopped，宿主 5557，
+  数据 `/path/to/redroid-13m/dataAosp`）。
+- 控制台实例 `android13aosp`（端口 5557，数据 `/data/android13aosp`）；
+  与手工容器二选一：删 `redroid-13aosp` 后从控制台启动 `redroid-android13aosp`。
+- 已知：无 WebView / 无 GApps；蓝牙服务已禁用（容器环境不兼容）。
 
 ## 已知事项
 
