@@ -1,5 +1,10 @@
 # Mali GPU init
 on early-init
+    # linker SONAME aliases for the stack-matching libdrm
+    symlink /vendor/lib64/libdrm_stack.so /vendor/lib64/libdrm.so
+    symlink /vendor/lib64/libdrm_stack.so /vendor/lib64/libdrm.so.2
+    symlink /vendor/lib/libdrm_stack.so /vendor/lib/libdrm.so
+    symlink /vendor/lib/libdrm_stack.so /vendor/lib/libdrm.so.2
     chmod 0666 /dev/mali0
     chmod 0444 /dev/dma_heap/system
     chown system system /dev/dma_heap/system

@@ -176,7 +176,8 @@ function buildCreateArgs(inst) {
     'androidboot.redroid_height=' + inst.height,
     'androidboot.redroid_dpi=' + inst.dpi,
     'androidboot.redroid_fps=' + inst.fps,
-    'androidboot.use_memfd=true',
+    // mali 模式走 dma_heap/ion，memfd 会让 bifrost gralloc 分配失败
+    'androidboot.use_memfd=' + (inst.gpu === 'mali' ? 'false' : 'true'),
     'androidboot.redroid_adbd_bind_eth0=0',
     'ro.adb.secure=0');
   return args;
