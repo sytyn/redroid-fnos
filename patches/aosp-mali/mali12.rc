@@ -1,0 +1,14 @@
+# Mali GPU init for Android 12 (RK3588)
+on early-init
+    # The prebuilt Mali mapper links against the unversioned libdrm.so;
+    # AOSP installs the versioned libdrm.so.2 only.
+    symlink /vendor/lib64/libdrm.so.2 /vendor/lib64/libdrm.so
+    symlink /vendor/lib/libdrm.so.2 /vendor/lib/libdrm.so
+    chmod 0666 /dev/mali0
+    chmod 0444 /dev/dma_heap/system
+    chown system system /dev/dma_heap/system
+    chmod 0444 /dev/dma_heap/cma
+    chown system system /dev/dma_heap/cma
+    chmod 0444 /dev/dma_heap/cma-uncached
+    chown system system /dev/dma_heap/cma-uncached
+    chmod 0755 /vendor/bin/hw/android.hardware.graphics.allocator@4.0-service

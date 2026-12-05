@@ -307,6 +307,28 @@ extern "C" ssize_t sendto(int fd, const void* buf, size_t len, int flags,
   return real_sendto(fd, buf, len, flags, dest, dlen);
 }
 
+// Android 12 wificond uses send() on the connected netlink socket, while
+// Android 13 uses sendto(); handle both.
+extern "C" ssize_t send(int fd, const void* buf, size_t len, int flags) {
+  using send_t = ssize_t (*)(int, const void*, size_t, int);
+  static send_t real_send = nullptr;
+  if (!real_send) real_send = (send_t)dlsym(RTLD_NEXT, "send");
+  if (len >= static_cast<size_t>(NLMSG_HDRLEN + GENL_HDRLEN)) {
+    const auto* nlh = static_cast<const struct nlmsghdr*>(buf);
+    const auto* gl0 = reinterpret_cast<const struct genlmsghdr*>(NLMSG_DATA(nlh));
+    SHLOG("send fd=%d nlmsg_type=%u cmd=%u seq=%u", fd, nlh->nlmsg_type, gl0->cmd,
+          nlh->nlmsg_seq);
+    std::vector<unsigned char> reply =
+        reply_for(0, nlh->nlmsg_type, nlh, static_cast<size_t>(len), 0);
+    if (!reply.empty()) {
+      std::lock_guard<std::mutex> lk(g_mu);
+      g_replies[fd].push_back(Reply{std::move(reply), 0});
+      return static_cast<ssize_t>(len);
+    }
+  }
+  return real_send(fd, buf, len, flags);
+}
+
 extern "C" ssize_t read(int fd, void* buf, size_t count) {
   if (!real_read) real_read = (read_t)dlsym(RTLD_NEXT, "read");
   {
