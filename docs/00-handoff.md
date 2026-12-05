@@ -75,6 +75,13 @@ sudo bash scripts/build-console.sh
   镜像无 WebView / GApps；builder 上 `redroid.xml` 已恢复 kernel/configs、cts、
   cuttlefish、virtual-device 等依赖项目。fnOS 残留 `/path/to/redroid-13m/data*`、
   `/path/to/cnf-data`、`/path/to/redroid-import/*.tgz` 可删。
+- 2026-12-05：A 路线新增假 WiFi 自动启用 + 假蓝牙，镜像
+  `redroid/redroid:13.0.0-a-mali-fakewifi-bt`（1.68GB，32/64 位，非 GApps）。
+  实测 WiFi 冷启动自动 `Wifi is enabled`，蓝牙 `State: ON` /
+  `Address 01:00:00:00:00:02` / `Name redroid13_arm64`，`logcat -b crash` 0 行。
+  源码在 `patches/aosp-mali/fakebt/`、`wifi-autoenable.sh`、
+  `apply-fakebt.sh`；蓝牙 RT 调度补丁也由 `apply-fakebt.sh` 幂等应用。
+  构建机 `device.mk` 已恢复 GApps 继承，构建产物为临时注释后的非 GApps 版。
 - 1080p+ 串流：需要迁移到 ws-scrcpy-web（scrcpy 3.x + WebCodecs + HTTPS），工作量大。
 - 8000 直连无鉴权：如需加强，可加临时 token 或反向代理鉴权。
 - `appcenter-cli install-fpk` 不支持升级；升级只能应用中心手动安装或直接覆盖文件。

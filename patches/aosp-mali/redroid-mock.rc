@@ -1,0 +1,17 @@
+# redroid fake-device init hooks (folded into the mali overlay build).
+#
+# Fake Wi-Fi (androidboot.redroid_fake_wifi=1):
+#  * dummy wlan0 is created host-side and moved into the container netns by
+#    console/fake-wifi-setup.sh (container init lacks RTM_NEWLINK);
+#  * wificond runs with an LD_PRELOAD nl80211 shim (container kernel exports
+#    no wiphy; the shim answers nl80211 dumps/commands with fake data);
+#  * the vendor HAL is a stub (libwifi_hal_1_0_impl) exposing this iface.
+service wificond /system/bin/wificond
+    class main
+    user wifi
+    group wifi net_raw net_admin
+    capabilities NET_RAW NET_ADMIN
+    setenv LD_PRELOAD /system/lib64/libwificond_nl80211shim.so
+
+on property:sys.boot_completed=1 && property:ro.boot.redroid_fake_wifi=1
+    setprop wifi.interface wlan0

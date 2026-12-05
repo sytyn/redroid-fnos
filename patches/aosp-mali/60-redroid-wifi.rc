@@ -1,0 +1,36 @@
+# Fake Wi-Fi (androidboot.redroid_fake_wifi=1):
+#  * wificond relaunched under the nl80211 shim (root: ptrace-kill the plain one)
+#  * AIDL supplicant stub started here (also via class hal)
+#  * wlan0 normally moved in host-side; wifi-iface-setup is the fallback
+service wifi-shim /vendor/bin/wificond-preload.sh
+    class late_start
+    user root
+    group root wifi net_raw net_admin
+    capabilities NET_RAW NET_ADMIN
+    disabled
+    oneshot
+
+# (no auto-restart hook here: a property trigger cannot be re-fired once the
+# property value stops changing; the boot_completed trigger covers cold boot,
+# the framework tolerates wificond restarts)
+
+service wifi-autoenable /system/bin/sh /vendor/bin/wifi-autoenable.sh
+    class late_start
+    user root
+    group root
+    disabled
+    oneshot
+
+service wifi-iface-setup /system/bin/sh /vendor/bin/wifi-iface-setup.sh
+    class late_start
+    user root
+    group root
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1 && property:ro.boot.redroid_fake_wifi=1
+    setprop wifi.interface wlan0
+    start wifisupp-stub
+    start wifi-iface-setup
+    start wifi-shim
+    start wifi-autoenable

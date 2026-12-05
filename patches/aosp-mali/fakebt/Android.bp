@@ -1,0 +1,15 @@
+cc_library_shared {
+    name: "libbt-vendor-fake",
+    vendor: true,
+    stem: "libbt-vendor",
+    srcs: ["fake_bt_vendor.cpp"],
+    include_dirs: ["hardware/interfaces/bluetooth/1.0/default"],
+    shared_libs: [
+        "liblog",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-Wno-unused-parameter",
+    ],
+}

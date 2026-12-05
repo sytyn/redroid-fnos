@@ -64,3 +64,27 @@ sudo umount system vendor
 - mapper 4.0 impl 同时安装为 `-bifrost` / `-redroid` / `-default`，避免
   `ro.hardware.gralloc=redroid` 时找不到实现。
 - fnOS 内核需要 `mali_csffw.bin` 和 `/dev/mali0`（已有）。
+
+## 假蓝牙 + WiFi 自动启用（2026-12-05）
+
+```text
+fakebt/
+  Android.bp            # libbt-vendor-fake -> 安装为 libbt-vendor.so
+  fake_bt_vendor.cpp    # socketpair 用户态 HCI 控制器
+  bdaddr.txt            # /vendor/etc/bluetooth/bdaddr.txt
+wifi-autoenable.sh      # boot_completed 后自动 cmd wifi set-wifi-enabled enabled
+apply-fakebt.sh         # 幂等应用：复制 overlay、改 makefiles/prop、打 Bluetooth RT 补丁
+```
+
+`apply-fakebt.sh` 还会：
+
+- 把 `android.hardware.bluetooth@1.1-service` 和 `libbt-vendor-fake` 加入
+  `PRODUCT_PACKAGES`；
+- 给 `device/redroid/redroid.mk` 加 `android.hardware.bluetooth@1.1.xml`；
+- 在 `redroid.prop` 写 `ro.bt.bdaddr_path`，注释 `bluetooth.disabled`；
+- 在 `60-redroid-wifi.rc` 里加 `wifi-autoenable` 服务；
+- 给 `alarm.cc` 加 RT timer 回退，把 `btu_task.cc` /
+  `btif_a2dp_source.cc` 的 `SCHED_FIFO` 失败从 fatal 降为 error。
+
+实测：`State: ON`、`Address: 01:00:00:00:00:02`、
+`Name: redroid13_arm64`、crash buffer 0；WiFi 冷启动自动启用。
