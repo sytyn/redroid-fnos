@@ -67,7 +67,7 @@ print("wificond sendto ok")
 fb = os.path.join(
     src, "frameworks/opt/net/wifi/libwifi_hal/wifi_hal_fallback.cpp")
 s = open(fb).read()
-if "redroid fake wifi" not in s:
+if "redroid fake wifi" not in s or "android-base/logging.h" in s:
     s = """/*
  * Copyright 2016, The Android Open Source Project
  *
@@ -84,7 +84,7 @@ if "redroid fake wifi" not in s:
  * limitations under the License.
  */
 
-#include <android-base/logging.h>
+#include <log/log.h>
 #include <dlfcn.h>
 
 #include "hardware_legacy/wifi_hal.h"
@@ -102,15 +102,14 @@ wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
 #endif
     handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (handle == nullptr) {
-      LOG(ERROR) << "redroid fake wifi: cannot load " << path << ": "
-                 << dlerror();
+      ALOGE("redroid fake wifi: cannot load %s: %s", path, dlerror());
       return WIFI_ERROR_NOT_SUPPORTED;
     }
   }
   InitFn init = reinterpret_cast<InitFn>(
       dlsym(handle, "init_wifi_vendor_hal_func_table"));
   if (init == nullptr) {
-    LOG(ERROR) << "redroid fake wifi: init symbol missing: " << dlerror();
+    ALOGE("redroid fake wifi: init symbol missing: %s", dlerror());
     return WIFI_ERROR_NOT_SUPPORTED;
   }
   return init(fn);
@@ -119,17 +118,32 @@ wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
     open(fb, "w").write(s)
 print("wifi_hal_fallback ok")
 
-# The fallback now uses dlopen(); libwifi-hal does not link libdl by default.
+# wifi_hal_fallback.cpp now includes <log/log.h>.
 mk = os.path.join(src, "frameworks/opt/net/wifi/libwifi_hal/Android.mk")
 s = open(mk).read()
+old_fb = ("LOCAL_MODULE := libwifi-hal-fallback\n"
+          "LOCAL_VENDOR_MODULE := true\n"
+          "LOCAL_CFLAGS := $(wifi_hal_cflags)\n"
+          "LOCAL_SRC_FILES := wifi_hal_fallback.cpp\n"
+          "LOCAL_HEADER_LIBRARIES := libhardware_legacy_headers\n")
+new_fb = ("LOCAL_MODULE := libwifi-hal-fallback\n"
+          "LOCAL_VENDOR_MODULE := true\n"
+          "LOCAL_CFLAGS := $(wifi_hal_cflags)\n"
+          "LOCAL_SRC_FILES := wifi_hal_fallback.cpp\n"
+          "LOCAL_HEADER_LIBRARIES := libhardware_legacy_headers liblog_headers\n")
+if old_fb not in s:
+    raise SystemExit("libwifi_hal/Android.mk: fallback module marker not found")
+s = s.replace(old_fb, new_fb, 1)
+
+# The fallback now uses dlopen(); libwifi-hal does not link libdl by default.
 if "libdl" not in s:
     old = "    libnl \\\n    libutils \\\n"
     new = "    libnl \\\n    libutils \\\n    libdl \\\n"
     if old not in s:
         raise SystemExit("libwifi_hal/Android.mk: shared-libs marker not found")
     s = s.replace(old, new, 1)
-    open(mk, "w").write(s)
-print("libwifi_hal libdl ok")
+open(mk, "w").write(s)
+print("libwifi_hal headers/libdl ok")
 
 # redroid's BoardConfig never sets the wpa_supplicant variables, so the
 # board's `WPA_SUPPLICANT_VERSION` guard leaves the whole
