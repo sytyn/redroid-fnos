@@ -5,10 +5,21 @@ on early-init
     symlink /vendor/lib64/libdrm.so.2 /vendor/lib64/libdrm.so
     symlink /vendor/lib/libdrm.so.2 /vendor/lib/libdrm.so
     chmod 0666 /dev/mali0
-    chmod 0444 /dev/dma_heap/system
+    # AOSP's ueventd sets the dma-heap nodes to 0444 because the in-tree
+    # allocator opens them read-only.  The prebuilt Mali allocator 4.0 opens
+    # them read-write, so it needs write permission or every hardware bitmap /
+    # graphic buffer allocation fails with EACCES (13) and launcher/SystemUI
+    # crash in DotRenderer (Bitmap.getHeight on null).
+    chmod 0666 /dev/dma_heap/system
     chown system system /dev/dma_heap/system
-    chmod 0444 /dev/dma_heap/cma
+    chmod 0666 /dev/dma_heap/system-uncached
+    chown system system /dev/dma_heap/system-uncached
+    chmod 0666 /dev/dma_heap/system-dma32
+    chown system system /dev/dma_heap/system-dma32
+    chmod 0666 /dev/dma_heap/system-uncached-dma32
+    chown system system /dev/dma_heap/system-uncached-dma32
+    chmod 0666 /dev/dma_heap/cma
     chown system system /dev/dma_heap/cma
-    chmod 0444 /dev/dma_heap/cma-uncached
+    chmod 0666 /dev/dma_heap/cma-uncached
     chown system system /dev/dma_heap/cma-uncached
     chmod 0755 /vendor/bin/hw/android.hardware.graphics.allocator@4.0-service

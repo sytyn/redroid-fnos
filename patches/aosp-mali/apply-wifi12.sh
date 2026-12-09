@@ -57,6 +57,30 @@ if old in s:
     s = s.replace(old, new, 1)
     open(nl, "w").write(s)
 print("wificond sendto ok")
+
+# redroid's BoardConfig never sets the wpa_supplicant variables, so the
+# board's `WPA_SUPPLICANT_VERSION` guard leaves the whole
+# external/wpa_supplicant_8 Android.mk out of the build: no
+# /vendor/bin/hw/wpa_supplicant and no HIDL service.  Android 12's framework
+# then fails with "Failed to startup supplicant" and keeps Wi-Fi disabled.
+board = os.path.join(src, "device/redroid/redroid_arm64/BoardConfig.mk")
+if os.path.exists(board):
+    s = open(board).read()
+    add = ""
+    if "WPA_SUPPLICANT_VERSION" not in s:
+        add += "WPA_SUPPLICANT_VERSION := VER_0_8_X\n"
+    if "BOARD_WPA_SUPPLICANT_DRIVER" not in s:
+        add += "BOARD_WPA_SUPPLICANT_DRIVER := NL80211\n"
+    if "BOARD_HOSTAPD_DRIVER" not in s:
+        add += "BOARD_HOSTAPD_DRIVER := NL80211\n"
+    if "WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY" not in s:
+        add += "WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true\n"
+    if add:
+        if not s.endswith("\n"):
+            s += "\n"
+        s += "\n# Android 12 fake Wi-Fi: build the HIDL wpa_supplicant service.\n" + add
+        open(board, "w").write(s)
+    print("boardconfig wpa_supplicant ok")
 PY
 
 echo "applied Android 12 fake Wi-Fi overlay to $SRC"

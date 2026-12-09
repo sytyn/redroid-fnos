@@ -1,19 +1,21 @@
-# 自编译 Android 12（Mali + 假 WiFi/蓝牙）进行中
+# 自编译 Android 12（Mali + 假 WiFi/蓝牙）
 
 > 分支：`android12-mali-fakewifi-bt`
 > 构建机源码：`/path/to/aosp12`
 > AOSP tag：`android-12.0.0_r34`
 > Redroid：`device/redroid` = `redroid-12.0.0`，`vendor/redroid` = `master`
+> 成品镜像：`redroid/redroid:12.0.0-a-mali-wifi-bt`
 
-## 当前状态（2026-12-06）
+## 当前状态（2026-12-09，已验证）
 
 | 项 | 状态 |
 |---|---|
 | AOSP 12 编译 | ✅ 成功，产物 `/path/to/aosp-images12/{system,vendor}-cur.tgz` |
 | Mali | ✅ `ro.build.version.release=12`、`GLES: ARM, Mali-G610, OpenGL ES 3.2`、`sys.gmali.version=g13p0-01eac0-x-3@0` |
 | 蓝牙 | ✅ `State: ON`、`Name: redroid12_arm64`、`Address: 3C:5A:B4:01:02:03`、crash buffer 0 |
-| 假 WiFi | ⏳ 自动启用脚本已跑，但 wificond shim 仍需最后验证 |
-| 测试机 | ❌ 导入最新镜像时 fnOS `FNOS_HOST` 失联，等待重启 |
+| 假 WiFi | ✅ `Wi-Fi is enabled`、`numSupplicantCrashes=0`、开机自动启用 |
+| UI/显示 | ✅ SystemUI/Launcher 不再崩溃（dma_heap 0666 + 关闭 hwui partial update） |
+| crash buffer | ✅ 空 |
 
 ## 源码同步
 
@@ -97,28 +99,76 @@ bash /path/to/apply-bt12.sh /path/to/aosp12
 
 实测蓝牙已能 `State: ON`，crash buffer 0。
 
-## 假 WiFi
+## 假 WiFi（已打通）
 
 Android 12 框架走 HIDL `android.hardware.wifi.supplicant@1.x`，不是 13 的 AIDL。
-当前方案：
+方案：
 
-- vendor WiFi HAL 桩：`libwifi_hal_1_0.so`
-- wificond nl80211 shim：`libwificond_nl80211shim.so`
-- 真实 `wpa_supplicant` + `LD_PRELOAD` shim
-- 开机自动执行 `cmd wifi set-wifi-enabled enabled`
+- vendor WiFi HAL 桩：`libwifi_hal_1_0.so`（`stub.xml` 注册）
+- wificond / supplicant 共用的 nl80211 shim：`libwificond_nl80211shim.so`
+- **真实** `wpa_supplicant`（HIDL 1.4）+ `LD_PRELOAD` shim
+- `60-redroid-wifi.rc` 开机自动 `cmd wifi set-wifi-enabled enabled`
 
 应用：
 
 ```bash
-bash /path/to/mali-overlay12/wifi12/apply-wifi12.sh /path/to/aosp12 /path/to/mali-overlay12/wifi12
+bash /path/to/mali-overlay12/wifi12/apply-wifi12.sh \
+  /path/to/aosp12 /path/to/mali-overlay12/wifi12
 ```
 
-关键差异：
+### 踩坑链（按出现顺序）
 
-- Android 12 `wificond` 用 `send()`，13 用 `sendto()`；shim 已补 `send` 包装，
-  同时把 A12 `netlink_manager.cpp` 改成带显式 `sockaddr_nl` 的 `sendto()`，
-  让 13 版本的 shim 能复用。
-- 最后一次改动已编译进镜像，但测试机在导入时失联，WiFi 尚未最终确认。
+1. **BoardConfig 没开 wpa_supplicant**：`device/redroid/redroid_arm64/BoardConfig.mk`
+   缺 `WPA_SUPPLICANT_VERSION`，`external/wpa_supplicant_8/Android.mk` 整个不解析，
+   镜像里没有 `/vendor/bin/hw/wpa_supplicant`，框架报
+   `Failed to startup supplicant`。`apply-wifi12.sh` 现在会补：
+   `WPA_SUPPLICANT_VERSION := VER_0_8_X`、
+   `BOARD_WPA_SUPPLICANT_DRIVER := NL80211`、
+   `WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true`。
+2. **配置目录不存在**：HIDL supplicant 不会创建 `/data/vendor/wifi/wpa`，
+   复制 `wpa_supplicant.conf` 失败。`60-redroid-wifi.rc` 在 `on post-fs-data`
+   里 `mkdir` 该目录及 `sockets`（owner `wifi:wifi`）。
+3. **wificond 用 `send()`，supplicant 的 libnl 用 `sendmsg()`**：
+   shim 同时包装 `send/sendto/sendmsg`。
+4. **等待路径不同**：wificond 用 `poll/read`，libnl 用 `select` +
+   `recvmsg(MSG_PEEK|MSG_TRUNC)` 先探长度再真正读。shim 必须同时拦截
+   `select/poll/read/recv/recvfrom/recvmsg`，并在 `MSG_PEEK` 时不消费队列。
+5. **genl family 回复格式**：
+   - `CTRL_ATTR_VERSION` 必须是 u32（写成 u16 会让 libnl 策略校验失败）；
+   - mcast groups 要放在**一个** `CTRL_ATTR_MCAST_GROUPS` 容器里，包含
+     `config/scan/regulatory/mlme/vendor`；
+   - wificond 无 `NLM_F_ACK`，返回 `NEWFAMILY(MULTI)+DONE`；
+     libnl 有 `NLM_F_ACK`，返回单条 `NEWFAMILY`，再单独排一个 `ACK`
+     （libnl 先 stop 在 NEWFAMILY，再 `nl_wait_for_ack()`）。
+6. **GET_PROTOCOL_FEATURES 也要 ACK**：这是非 dump 数据回复，libnl 会继续
+   等 ACK；否则 `addInterface` 卡住。
+7. **GET_WIPHY 需要 `NL80211_ATTR_SUPPORTED_COMMANDS`**：带上
+   `AUTHENTICATE/CONNECT/TRIGGER_SCAN/START_SCHED_SCAN`，否则 supplicant
+   认为驱动不支持连接，`Failed to initialize driver interface`。
+8. **未识别的 nl80211 命令不能透传内核**：容器 netns 没有 cfg80211，
+   透传只会阻塞到超时；shim 对未知命令直接回 ACK（dump 请求回 DONE）。
+
+### 验证
+
+```bash
+docker exec redroid-a12 sh -c 'cmd wifi status | head -2'
+# Wifi is enabled
+docker exec redroid-a12 sh -c 'dumpsys wifi | grep -m1 "Wi-Fi is"'
+# Wi-Fi is enabled
+docker exec redroid-a12 sh -c 'dumpsys wifi | grep numSupplicantCrashes'
+# mWifiLogProto.numSupplicantCrashes=0
+```
+
+## UI / Mali 修复
+
+- g13p0 的 `eglSetDamageRegionKHR()` 返回 `EGL_BAD_ACCESS`，hwui 把它当致命错误，
+  Launcher/SystemUI 会崩在 `EglManager::damageFrame`。`mali12.mk` 设置：
+  `debug.hwui.use_partial_updates=0`、`debug.hwui.use_buffer_age=0`。
+- 预编译 Mali allocator 4.0 以**读写**方式打开 `/dev/dma_heap/*`，而 AOSP
+  ueventd 默认是 0444 → 所有硬件位图/图形缓冲分配 EACCES(13)，Launcher 崩在
+  `DotRenderer`（`Bitmap.getHeight()` on null）。`mali12.rc` 在 `early-init`
+  把 `/dev/dma_heap/{system,system-uncached,system-dma32,system-uncached-dma32,cma,cma-uncached}`
+  改为 0666。
 
 ## 打包/导入
 
@@ -137,10 +187,13 @@ bash /tmp/import-a12.sh redroid/redroid:12.0.0-a-mali-wifi-bt \
   /tmp/system-cur.tgz /tmp/vendor-cur.tgz
 ```
 
-## 后续
+启动参数与 13 相同：`--device /dev/mali0`、`androidboot.redroid_gpu_mode=mali`、
+`androidboot.use_memfd=false`、`androidboot.redroid_fake_wifi=1`、`androidboot.redroid_fake_gps=1`；
+宿主机仍需把 dummy `wlan0` 移入容器 netns 并 `up`。
 
-1. 重启 fnOS，停掉 `redroid-a12` / `redroid-a13-bt` 等测试容器释放资源；
-2. 重新导入最新 A12 tar；
-3. 验证 WiFi：`cmd wifi status`、`dumpsys wifi | grep "Wi-Fi is"`；
-4. 如果 wificond shim 仍不生效，再检查 wificond 的 netlink 调用路径；
-5. 通过后把 A12 镜像纳入控制台镜像目录。
+## 已知边界
+
+- 假 WiFi 只到「开关 + 扫描发起」；扫描结果为空列表，不伪造真实 AP/连接。
+- 蓝牙是 RootCanal 模拟控制器，可配对/开关，但没有真实射频。
+- 最新一次完整验证：boot=1、Mali OK、WiFi enabled、supplicant crashes 0、
+  BT `State: ON`、crash buffer 空。

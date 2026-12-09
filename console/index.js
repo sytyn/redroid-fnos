@@ -34,6 +34,7 @@ const CATALOG = [
   { android: '13', image: 'redroid/redroid:13.0.0-latest', gpu: 'guest', verified: false },
   { android: '13 (RK3588)', image: 'cnflysky/redroid-rk3588:lineage-20', gpu: 'mali', verified: true },
   { android: '13 (AOSP 自编译·Mali)', image: 'redroid/redroid:13.0.0-sytyn', gpu: 'mali', verified: true },
+  { android: '12 (AOSP 自编译·Mali+假WiFi/蓝牙)', image: 'redroid/redroid:12.0.0-a-mali-wifi-bt', gpu: 'mali', verified: true },
   { android: '14', image: 'redroid/redroid:14.0.0_64only-latest', gpu: 'guest', verified: true },
   { android: '15', image: 'redroid/redroid:15.0.0_64only-latest', gpu: 'guest', verified: true },
   { android: '16', image: 'redroid/redroid:16.0.0_64only-latest', gpu: 'guest', verified: true },
@@ -77,6 +78,7 @@ async function loadState() {
       { id: 'android16', name: 'Android 16', image: 'redroid/redroid:16.0.0_64only-latest', gpu: 'guest', width: 1080, height: 1920, dpi: 320, fps: 30, port: 5572, dataDir: path.join(DATA, 'android16') },
       { id: 'android15', name: 'Android 15', image: 'redroid/redroid:15.0.0_64only-latest', gpu: 'guest', width: 1080, height: 1920, dpi: 320, fps: 30, port: 5571, dataDir: path.join(DATA, 'android15') },
       { id: 'android12m', name: 'Android 12 (Mali)', image: 'iceblacktea/redroid-arm64:12.0.0-250116', gpu: 'mali', width: 1080, height: 1920, dpi: 320, fps: 60, port: 5563, dataDir: path.join(DATA, 'android12m') },
+      { id: 'android12a', name: 'Android 12 (AOSP Mali WiFi/BT)', image: 'redroid/redroid:12.0.0-a-mali-wifi-bt', gpu: 'mali', width: 1080, height: 1920, dpi: 320, fps: 60, port: 5564, dataDir: path.join(DATA, 'android12a') },
       { id: 'android10', name: 'Android 10', image: 'redroid/redroid:10.0.0-latest', gpu: 'guest', width: 1080, height: 1920, dpi: 320, fps: 30, port: 5570, dataDir: path.join(DATA, 'android10') },
     ];
     await saveInstances();
@@ -179,6 +181,12 @@ function buildCreateArgs(inst) {
     // mali 模式走 dma_heap/ion，memfd 会让 bifrost gralloc 分配失败
     'androidboot.use_memfd=' + (inst.gpu === 'mali' ? 'false' : 'true'),
     'androidboot.redroid_adbd_bind_eth0=0',
+    // Fake peripheral stack (GPS/WiFi/BT); ignored by images that do not
+    // implement these flags.
+    'androidboot.redroid_fake_gps=1',
+    'androidboot.redroid_fake_wifi=1',
+    'androidboot.redroid_fake_bt=1',
+    'androidboot.redroid_fake_net=1',
     'ro.adb.secure=0');
   return args;
 }

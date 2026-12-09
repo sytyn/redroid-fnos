@@ -37,3 +37,11 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     vendor/redroid/mali12/bin/hw/android.hardware.graphics.allocator@4.0-service:$(TARGET_COPY_OUT_VENDOR)/bin/hw/android.hardware.graphics.allocator@4.0-service \
     vendor/redroid/mali12/etc/init/android.hardware.graphics.allocator@4.0-service.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/android.hardware.graphics.allocator@4.0-service.rc
+
+# The g13p0 Mali EGL returns EGL_BAD_ACCESS from eglSetDamageRegionKHR(), and
+# hwui treats that as fatal (launcher/SystemUI crash loop with "Failed to set
+# damage region").  Disable buffer-age partial updates so hwui uses the
+# discard swap behavior instead.
+PRODUCT_PROPERTY_OVERRIDES += \
+    debug.hwui.use_partial_updates=0 \
+    debug.hwui.use_buffer_age=0

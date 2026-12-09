@@ -21,6 +21,14 @@ service wifi-autoenable /system/bin/sh /vendor/bin/wifi-autoenable.sh
     disabled
     oneshot
 
+# wpa_supplicant starts before the framework asks it for an interface, but the
+# HIDL supplicant only copies its config into /data/vendor/wifi/wpa when the
+# directory exists.  Real devices create these in their board init.rc.
+on post-fs-data && property:ro.boot.redroid_fake_wifi=1
+    mkdir /data/vendor/wifi 0771 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+
 on property:sys.boot_completed=1 && property:ro.boot.redroid_fake_wifi=1
     setprop wifi.interface wlan0
     start wifi-iface-setup

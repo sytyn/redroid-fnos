@@ -7,7 +7,7 @@
 ## 组件与地址
 | 角色 | 地址 | 说明 |
 |---|---|---|
-| AOSP 构建机 | `user@BUILD_HOST`（ssh 内网 BUILD_HOST 同机） | AOSP 13（android-13.0.0_r8x）+ redroid 补丁 + Mali vendor 树；`/path/to/aosp`；构建脚本 `/path/to/build-aosp13.sh`（含镜像重打包 PACKED 标记）；产物 tar 在 `/path/to/aosp-images/{system,vendor}-cur.tgz` |
+| AOSP 构建机 | `user@BUILD_HOST`（ssh 内网 BUILD_HOST 同机） | AOSP 13（android-13.0.0_r8x）源码 `/path/to/aosp` + 脚本 `/path/to/build-aosp13.sh`；AOSP 12（android-12.0.0_r34）源码 `/path/to/aosp12` + 脚本 `/path/to/build-aosp12.sh`；产物 tar 分别在 `/path/to/aosp-images/`、`/path/to/aosp-images12/` |
 | RK3588 安卓厂商构建 | `user@VENDOR_BUILD_HOST` → `/path/to/redroid-rk3588/13.0/g12` | Mali HAL/GPU overlay 的 vendor 侧源码 |
 | 测试机（跑容器） | `user@FNOS_HOST`（`sudo -n docker` 免密） | 镜像与工作区：`/path/to/redroid-work/`；`/tmp/{system,vendor,gapps-*}.tgz` 为构建产物缓存 |
 | 中转 | 本机 `REPO_DIR\patches\aosp-mali\` | 所有 AOSP 改动的镜像目录；构建机 ↔ 测试机不能直连 scp，走本机中转 |
@@ -20,6 +20,7 @@
 | `dyt/redroid:13.0.0-arm64-fake-wifi-gapps` | ~4.4GB | 32 位兼容 + MindTheGapps（GmsCore/Play Store 已验证） |
 | `redroid/redroid:13.0.0-a-mali-fakewifi` | ~1.68GB | A 路线自编译；32/64 位、非 GApps、Mali + 假 WiFi |
 | `redroid/redroid:13.0.0-a-mali-fakewifi-bt` | ~1.68GB | A 路线；32/64 位、非 GApps、Mali + 假 WiFi（开机自动启用）+ 假蓝牙（HCI socketpair） |
+| `redroid/redroid:12.0.0-a-mali-wifi-bt` | ~1.60GB | A 路线自编译 Android 12；32/64 位、非 GApps、Mali-G610 + 假 WiFi（真实 wpa_supplicant + nl80211 shim，开机自动启用）+ 假蓝牙（RootCanal sim HAL） |
 
 启动（三版通用，`<img>` 换 tag）：
 ```bash
@@ -87,18 +88,46 @@ nsenter -t $PID -n ip link set wlan0 up
 4. `import --platform linux/arm64 --change 'ENTRYPOINT ["/init","androidboot.hardware=redroid"]'`。
 参考脚本：`patches/aosp-mali/{rebuild-root,build-gapps-image,gapps-assemble2,slim-v2,boot-check,cold-test3}.sh`。
 
-## 后续版本（Android 12/14/15/16）的制作思路
+## Android 12（`redroid/redroid:12.0.0-a-mali-wifi-bt`）
+Android 12 与 13 的外设栈差别很大，完整构建记录见
+`docs/10-android12-build.md`，要点：
+
+- **Mali**：Android 12 用 HIDL mapper/allocator 2.0/4.0（不是 13 的 AIDL allocator），
+  overlay 在 `patches/aosp-mali/mali12.mk`；Mali 用户态取自
+  `iceblacktea/redroid-arm64:12.0.0-250116`（g13p0）。
+- **假 WiFi**：不再写 `ISupplicant` 桩，改用**真实 `wpa_supplicant`（HIDL 1.4）**
+  \+ `libwificond_nl80211shim.so`（同时注入 wificond 与 supplicant）。
+  shim 需要同时处理 wificond 的 `send/sendto/read/poll` 和 libnl 的
+  `sendmsg/recvmsg(MSG_PEEK)/select`。
+- **关键坑**：redroid 的 BoardConfig 没有 `WPA_SUPPLICANT_VERSION`，
+  整个 `external/wpa_supplicant_8` 不会被构建；`apply-wifi12.sh` 会补
+  `WPA_SUPPLICANT_VERSION/WPA_SUPPLICANT_DRIVER/WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY`。
+- **假蓝牙**：直接用 redroid 12 自带的 `android.hardware.bluetooth@1.1-service.sim`，
+  仅需给 system/bt 打容器 RT 调度补丁（`apply-bt12.sh`）。
+- **UI 修复**：g13p0 Mali 的 `eglSetDamageRegionKHR` 会返回 `EGL_BAD_ACCESS`，
+  hwui 将其视为致命；`mali12.mk` 关闭 partial update，`mali12.rc` 把
+  `/dev/dma_heap/*` 改为 0666（预编译 allocator 以读写方式打开）。
+
+验证结果：`boot=1`、`GLES: ARM, Mali-G610, OpenGL ES 3.2`、
+`Wi-Fi is enabled`、`numSupplicantCrashes=0`、蓝牙 `State: ON` /
+`redroid12_arm64` / `3C:5A:B4:01:02:03`，crash buffer 为空。
+
+## 后续版本（Android 14/15/16）的制作思路
 1. `repo init -b android-12.0.0_r34`（14/15/16 同理）+ redroid-patches `apply-patch.sh`；
-2. `vendor/redroid/mali/` 整目录照搬（Mali HAL 源码需按分支适配 g12/13/14…）；
-3. supplicant 桩：
-   - **Android 12 框架优先查 HIDL** `android.hardware.wifi.supplicant@1.x`（与 13 不同！12 用 `SupplicantHidlAdapter`）——12 版需把 `wifisupp-stub` 改成 HIDL `ISupplicant@1.2` 实现（接口方法已在 `hardware/interfaces/wifi/supplicant/1.0-1.2/*.hal` 里列好）；
+2. `vendor/redroid/mali12/` 整目录照搬（Mali HAL 源码需按分支适配 g12/13/14…）；
+3. 假 WiFi：
+   - **Android 12** 用真实 `wpa_supplicant`（HIDL 1.x）+ 通用 nl80211 shim，参考
+     `patches/aosp-mali/apply-wifi12.sh`；
+   - **Android 13** 用 AIDL `wifisupp-stub` + 同一个 shim；
    - 14+ 仍是 AIDL，VINTF version 跟随分支里 `aidl_interface` 的版本；
 4. wificond shim 与 60-redroid-wifi.rc 通用（12–16 的 wificond 二进制同名）；
 5. gapps：12 用 `sigma`，13 用 `tau`，14 用 `upsidedowncake`……（MindTheGapps 分支名 = Android 代号首字母）；
-6. 每版验证链：boot=1 → `cmd wifi set-wifi-enabled enabled` → `Wi-Fi is enabled` + `Obtained ISupplicant binder` → `dumpsys location` gps enabled。
+6. 每版验证链：boot=1 → `cmd wifi set-wifi-enabled enabled` → `Wi-Fi is enabled` + `numSupplicantCrashes=0` → 蓝牙 `State: ON` → crash buffer 为空。
 
 ## 已知边界 / 注意
-- 假 WiFi 只到「开关+扫描发起」层级；真实扫描结果需要 shim 伪造扫描回调（未做）。
+- 假 WiFi 只到「开关 + 扫描发起」层级；扫描结果由 shim 返回空列表，不伪造真实 AP。
+- A12 的凭据/配置目录 `/data/vendor/wifi/wpa` 由 `60-redroid-wifi.rc` 在 `post-fs-data` 创建；
+  如果宿主机 dma_heap 权限异常，UI 会因硬件位图分配失败崩溃，`mali12.rc` 已统一 chmod 0666。
 - `wlan0` 每次容器重启都要宿主机重新移入并 UP（console 侧 `fake-wifi-setup.sh` 已自动化，勿在 index.js 里加自动逻辑）。
 - `dumpsys wifi | grep "Wi-Fi is"` 有 broken pipe 噪声属正常。
 - 本机构建产物 `gapps-vendor.tgz` 曾出现截断（打包与拷贝竞态），部署前必 `gzip -t`。
