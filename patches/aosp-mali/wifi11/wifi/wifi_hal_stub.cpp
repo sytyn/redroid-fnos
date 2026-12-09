@@ -99,12 +99,6 @@ wifi_error virtual_iface_delete(wifi_handle, const char*) {
   return WIFI_SUCCESS;
 }
 
-// supported iface name query (used by getSupportedIfaceName).
-wifi_error get_supported_iface_name(wifi_handle, u32, char* name, size_t len) {
-  if (name && len > 0) snprintf(name, len, "wlan0");
-  return WIFI_SUCCESS;
-}
-
 // scan via gscan: no real scan support — report that scanning is not
 // supported (framework then keeps the toggle on without scan loops).
 wifi_error start_gscan(wifi_request_id, wifi_interface_handle, wifi_scan_cmd_params,
@@ -161,7 +155,6 @@ extern "C" wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
   fn->wifi_get_iface_name = get_iface_name;
   fn->wifi_virtual_interface_create = virtual_iface_create;
   fn->wifi_virtual_interface_delete = virtual_iface_delete;
-  fn->wifi_get_supported_iface_name = get_supported_iface_name;
   fn->wifi_set_country_code = [](wifi_interface_handle, const char*) { return WIFI_SUCCESS; };
   fn->wifi_get_link_stats = get_link_stats;
   fn->wifi_set_link_stats = set_link_stats;
