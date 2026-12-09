@@ -1,0 +1,36 @@
+# Fake Wi-Fi for Android 11 (redroid)
+service wifi-shim /vendor/bin/wificond-preload.sh
+    class late_start
+    user root
+    group root wifi net_raw net_admin
+    capabilities NET_RAW NET_ADMIN
+    disabled
+    oneshot
+
+service wifi-iface-setup /system/bin/sh /vendor/bin/wifi-iface-setup.sh
+    class late_start
+    user root
+    group root
+    disabled
+    oneshot
+
+service wifi-autoenable /system/bin/sh /vendor/bin/wifi-autoenable.sh
+    class late_start
+    user root
+    group root
+    disabled
+    oneshot
+
+# wpa_supplicant starts before the framework asks it for an interface, but the
+# HIDL supplicant only copies its config into /data/vendor/wifi/wpa when the
+# directory exists.  Real devices create these in their board init.rc.
+on post-fs-data && property:ro.boot.redroid_fake_wifi=1
+    mkdir /data/vendor/wifi 0771 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+
+on property:sys.boot_completed=1 && property:ro.boot.redroid_fake_wifi=1
+    setprop wifi.interface wlan0
+    start wifi-iface-setup
+    start wifi-shim
+    start wifi-autoenable
