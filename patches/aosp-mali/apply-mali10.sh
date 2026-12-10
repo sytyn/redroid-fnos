@@ -53,6 +53,16 @@ def write(p, s):
 # --- libui Android.bp: compile Gralloc4.cpp and link the 4.0 interfaces ---
 bp = os.path.join(src, "frameworks/native/libs/ui/Android.bp")
 s = read(bp)
+if "-Wno-documentation-unknown-command" not in s:
+    old = '    cflags: [\n        "-Wall",\n        "-Werror",\n    ],\n'
+    if old in s:
+        s = s.replace(old, old.replace('    ],\n',
+                                       '        "-Wno-documentation-unknown-command",\n    ],\n', 1), 1)
+    else:
+        # fall back: append to cppflags
+        s = s.replace('    cppflags: [\n        "-Weverything",\n',
+                      '    cppflags: [\n        "-Weverything",\n'
+                      '        "-Wno-documentation-unknown-command",\n', 1)
 if '"Gralloc4.cpp"' not in s:
     marker = '"Gralloc3.cpp",\n'
     if marker in s:

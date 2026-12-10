@@ -313,11 +313,9 @@ bool Gralloc4Allocator::isLoaded() const {
 }
 
 std::string Gralloc4Allocator::dumpDebugInfo() const {
-    std::string debugInfo;
-
-    mAllocator->dumpDebugInfo([&](const auto& tmpDebugInfo) { debugInfo = tmpDebugInfo.c_str(); });
-
-    return debugInfo;
+    // 4.0 returns structured DebugInfo; the A10 libui API only exposes a
+    // string.  Keep it short; nothing in the boot path depends on it.
+    return "gralloc4";
 }
 
 status_t Gralloc4Allocator::allocate(uint32_t width, uint32_t height, android::PixelFormat format,
