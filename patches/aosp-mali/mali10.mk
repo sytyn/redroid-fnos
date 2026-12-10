@@ -35,13 +35,7 @@ MALI_FILES := \
     lib64/android.hardware.graphics.common-V1-ndk_platform.so \
     lib/android.hardware.graphics.common-V1-ndk_platform.so \
     lib64/android.hardware.common-V1-ndk_platform.so \
-    lib/android.hardware.common-V1-ndk_platform.so \
-    lib64/libandroid_runtime_lazy.so \
-    lib/libandroid_runtime_lazy.so \
-    lib64/libbinderthreadstate.so \
-    lib/libbinderthreadstate.so \
-    lib64/libbinder.so \
-    lib/libbinder.so
+    lib/android.hardware.common-V1-ndk_platform.so
 
 MALI_DEPS := \
     arm.graphics-V3-ndk_platform.so
@@ -56,7 +50,10 @@ PRODUCT_PACKAGES += \
     android.hardware.graphics.allocator@4.0-service \
     android.hardware.graphics.allocator@4.0 \
     android.hardware.graphics.mapper@4.0 \
-    libbinder_ndk
+    libbinder_ndk \
+    libbinder \
+    libbinderthreadstate \
+    libandroid_runtime_lazy
 
 # g13p0's eglSetDamageRegionKHR() returns EGL_BAD_ACCESS and hwui treats that
 # as fatal; disable buffer-age partial updates.
