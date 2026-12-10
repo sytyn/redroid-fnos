@@ -68,6 +68,59 @@ for line in [
         s += line + "\n"
 write(prop, s)
 print("redroid.prop ok")
+
+# Android 12's g13p0 libGLES_mali.so needs AHardwareBuffer_getId(), which was
+# only exposed as a C API in Android 12.  Android 11's GraphicBuffer already
+# has mId/getId(), so backport the tiny wrapper and export it from
+# libnativewindow.
+ahwb = os.path.join(src, "frameworks/native/libs/nativewindow/AHardwareBuffer.cpp")
+s = read(ahwb)
+if "int AHardwareBuffer_getId" not in s:
+    marker = ("// ----------------------------------------------------------------------------\n"
+              "// VNDK functions\n")
+    add = """int AHardwareBuffer_getId(const AHardwareBuffer* buffer, uint64_t* outId) {
+    if (!buffer || !outId) return BAD_VALUE;
+
+    const GraphicBuffer* gb = AHardwareBuffer_to_GraphicBuffer(buffer);
+    if (!gb) return BAD_VALUE;
+
+    *outId = gb->getId();
+
+    return OK;
+}
+
+"""
+    if marker not in s:
+        raise SystemExit("AHardwareBuffer.cpp: VNDK marker not found")
+    s = s.replace(marker, add + marker, 1)
+    write(ahwb, s)
+print("AHardwareBuffer_getId impl ok")
+
+vndk_hdr = os.path.join(
+    src, "frameworks/native/libs/nativewindow/include/vndk/hardware_buffer.h")
+s = read(vndk_hdr)
+if "AHardwareBuffer_getId" not in s:
+    old = "const native_handle_t* AHardwareBuffer_getNativeHandle(const AHardwareBuffer* buffer);\n"
+    if old not in s:
+        raise SystemExit("vndk/hardware_buffer.h: marker not found")
+    s = s.replace(
+        old,
+        old + "int AHardwareBuffer_getId(const AHardwareBuffer* buffer, uint64_t* outId);\n",
+        1)
+    write(vndk_hdr, s)
+print("AHardwareBuffer_getId vndk header ok")
+
+nw_map = os.path.join(
+    src, "frameworks/native/libs/nativewindow/libnativewindow.map.txt")
+s = read(nw_map)
+if "AHardwareBuffer_getId" not in s:
+    old = "    AHardwareBuffer_getNativeHandle; # llndk # apex\n"
+    if old not in s:
+        raise SystemExit("libnativewindow.map.txt: marker not found")
+    s = s.replace(
+        old, old + "    AHardwareBuffer_getId; # llndk # introduced=31\n", 1)
+    write(nw_map, s)
+print("AHardwareBuffer_getId export ok")
 PY
 
 echo "applied Android 11 Mali overlay to $SRC"
