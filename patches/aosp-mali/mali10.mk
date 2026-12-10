@@ -35,7 +35,13 @@ MALI_FILES := \
     lib64/android.hardware.graphics.common-V1-ndk_platform.so \
     lib/android.hardware.graphics.common-V1-ndk_platform.so \
     lib64/android.hardware.common-V1-ndk_platform.so \
-    lib/android.hardware.common-V1-ndk_platform.so
+    lib/android.hardware.common-V1-ndk_platform.so \
+    lib64/libandroid_runtime_lazy.so \
+    lib/libandroid_runtime_lazy.so \
+    lib64/libbinderthreadstate.so \
+    lib/libbinderthreadstate.so \
+    lib64/libbinder.so \
+    lib/libbinder.so
 
 MALI_DEPS := \
     arm.graphics-V3-ndk_platform.so
