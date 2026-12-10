@@ -1,0 +1,24 @@
+# Mali GPU init for Android 10 (RK3588)
+on early-init
+    # The prebuilt Mali mapper links against the unversioned libdrm.so;
+    # AOSP installs the versioned libdrm.so.2 only.
+    symlink /vendor/lib64/libdrm.so.2 /vendor/lib64/libdrm.so
+    symlink /vendor/lib/libdrm.so.2 /vendor/lib/libdrm.so
+    chmod 0666 /dev/mali0
+
+# redroid.common.rc also runs `chmod 0444 /dev/dma_heap/system` on early-init
+# and is parsed after this file, so re-apply the write permissions later.
+on late-init
+    chmod 0666 /dev/dma_heap/system
+    chown system system /dev/dma_heap/system
+    chmod 0666 /dev/dma_heap/system-uncached
+    chown system system /dev/dma_heap/system-uncached
+    chmod 0666 /dev/dma_heap/system-dma32
+    chown system system /dev/dma_heap/system-dma32
+    chmod 0666 /dev/dma_heap/system-uncached-dma32
+    chown system system /dev/dma_heap/system-uncached-dma32
+    chmod 0666 /dev/dma_heap/cma
+    chown system system /dev/dma_heap/cma
+    chmod 0666 /dev/dma_heap/cma-uncached
+    chown system system /dev/dma_heap/cma-uncached
+    chmod 0755 /vendor/bin/hw/android.hardware.graphics.allocator@4.0-service

@@ -1,0 +1,4 @@
+<WifiVendorHal version="1">
+<path>/vendor/lib64/libwifi_hal_1_0.so</path>
+<primary>1</primary>
+</WifiVendorHal>

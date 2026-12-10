@@ -1,0 +1,10 @@
+// LD_PRELOAD shim: fake nl80211 responses so wificond works without cfg80211.
+cc_library_shared {
+    name: "libwificond_nl80211shim",
+    vendor: true,
+    cflags: ["-Wall", "-Wno-unused-parameter"],
+    srcs: ["wificond_shim.cpp"],
+    shared_libs: ["libdl", "libc", "libm", "liblog"],
+    compile_multilib: "64",
+    installable: true,
+}

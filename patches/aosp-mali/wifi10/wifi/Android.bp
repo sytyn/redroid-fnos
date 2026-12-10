@@ -1,0 +1,12 @@
+// Stub WiFi vendor HAL for containers: no real nl80211 device exists, so
+// only the no-op paths are implemented; the framework reports a Wi-Fi
+// stack with no scan support (toggle stays on, no networks).
+cc_library_shared {
+    name: "libwifi_hal_1_0_impl",
+    stem: "libwifi_hal_1_0",
+    vendor: true,
+    cflags: ["-Wall", "-Wno-unused-parameter"],
+    srcs: ["wifi_hal_stub.cpp"],
+    include_dirs: ["hardware/libhardware_legacy/include"],
+    shared_libs: ["liblog"],
+}
