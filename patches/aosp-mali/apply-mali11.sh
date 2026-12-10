@@ -7,8 +7,10 @@ SRC=${1:?usage: apply-mali11.sh AOSP_SRC [OVERLAY]}
 OVERLAY=${2:-/path/to/mali-overlay11/mali}
 MALI=$SRC/vendor/redroid/mali11
 
-rm -rf "$MALI"
-cp -a "$OVERLAY" "$MALI"
+# Keep any wifi11/ subdirectory added by apply-wifi11.sh: this script is
+# re-runnable after the Wi-Fi overlay.
+mkdir -p "$MALI"
+cp -a "$OVERLAY"/. "$MALI"/
 cp -a "$(dirname "$0")/manifest_graphics11.xml" \
   "$SRC/device/redroid/manifest_graphics11.xml"
 

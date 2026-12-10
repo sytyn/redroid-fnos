@@ -131,9 +131,10 @@ new_fb = ("LOCAL_MODULE := libwifi-hal-fallback\n"
           "LOCAL_CFLAGS := $(wifi_hal_cflags)\n"
           "LOCAL_SRC_FILES := wifi_hal_fallback.cpp\n"
           "LOCAL_HEADER_LIBRARIES := libhardware_legacy_headers liblog_headers\n")
-if old_fb not in s:
+if old_fb in s:
+    s = s.replace(old_fb, new_fb, 1)
+elif "LOCAL_HEADER_LIBRARIES := libhardware_legacy_headers liblog_headers" not in s:
     raise SystemExit("libwifi_hal/Android.mk: fallback module marker not found")
-s = s.replace(old_fb, new_fb, 1)
 
 # The fallback now uses dlopen(); libwifi-hal does not link libdl by default.
 if "libdl" not in s:

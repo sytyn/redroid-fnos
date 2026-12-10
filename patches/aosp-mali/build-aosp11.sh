@@ -2,6 +2,7 @@
 # Build and pack the Android 11 redroid_arm64 images.
 # Usage: JOBS=32 bash build-aosp11.sh
 set -e
+set -o pipefail
 SRC=/path/to/aosp11
 R=/path/to/focal
 JOBS=${JOBS:-32}
