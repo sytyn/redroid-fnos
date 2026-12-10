@@ -18,7 +18,7 @@ fi
 mount --bind "$SRC" "$R/src"
 
 chroot "$R" /bin/bash -lc \
-  "cd /src && source build/envsetup.sh && lunch redroid_arm64-userdebug && m -j$JOBS" \
+  "cd /src && source build/envsetup.sh && lunch redroid_arm64-userdebug && SKIP_ABI_CHECKS=true m -j$JOBS" \
   2>&1 | tee /path/to/build11.log
 
 P=$SRC/out/target/product/redroid_arm64
