@@ -16,6 +16,7 @@ MALI=$SRC/vendor/redroid/mali10
 mkdir -p "$MALI"
 cp -a "$OVERLAY"/. "$MALI"/
 cp -a "$HERE/mali10.mk" "$HERE/mali10.rc" "$MALI/"
+cp -a "$HERE/mali10-allocator4" "$MALI/allocator4"
 
 # 2. HAL 4.0 interfaces (build them in the A10 tree so libui can link)
 for d in mapper allocator; do

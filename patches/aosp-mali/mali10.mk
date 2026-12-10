@@ -34,6 +34,8 @@ MALI_FILES := \
     lib/libgralloctypes.so \
     lib64/android.hardware.graphics.common-V1-ndk_platform.so \
     lib/android.hardware.graphics.common-V1-ndk_platform.so \
+    lib64/android.hardware.common-V1-ndk_platform.so \
+    lib/android.hardware.common-V1-ndk_platform.so \
     lib64/android.hardware.graphics.mapper@4.0.so \
     lib/android.hardware.graphics.mapper@4.0.so \
     lib64/android.hardware.graphics.allocator@4.0.so \
@@ -48,9 +50,8 @@ PRODUCT_COPY_FILES += \
     $(foreach f,$(MALI_DEPS),vendor/redroid/mali10/lib/$(f):$(TARGET_COPY_OUT_VENDOR)/lib/$(f)) \
     vendor/redroid/mali10/mali10.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/mali10.rc
 
-PRODUCT_COPY_FILES += \
-    vendor/redroid/mali10/bin/hw/android.hardware.graphics.allocator@4.0-service:$(TARGET_COPY_OUT_VENDOR)/bin/hw/android.hardware.graphics.allocator@4.0-service \
-    vendor/redroid/mali10/etc/init/android.hardware.graphics.allocator@4.0-service.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/android.hardware.graphics.allocator@4.0-service.rc
+PRODUCT_PACKAGES += \
+    android.hardware.graphics.allocator@4.0-service
 
 # g13p0's eglSetDamageRegionKHR() returns EGL_BAD_ACCESS and hwui treats that
 # as fatal; disable buffer-age partial updates.
