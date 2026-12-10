@@ -6,16 +6,17 @@
 > Redroid：`device/redroid` = `redroid-11.0.0`，`vendor/redroid` = `master`
 > 目标镜像：`redroid/redroid:11.0.0-a-mali-wifi-bt`（暂定）
 
-## 当前状态（2026-12-09）
+## 当前状态（2026-12-10，已验证）
 
 | 项 | 状态 |
 |---|---|
-| 分支/脚本 | ✅ 已建：`apply-mali11.sh`、`apply-wifi11.sh`、`apply-bt11.sh`、`build-aosp11.sh` |
-| AOSP 11 同步 | ⏳ 进行中（`/data/sync11.log`） |
-| 编译 | ⏳ 待同步完成 |
-| Mali | ⏳ 复用 Android 12 g13p0 栈（见下） |
-| 假 WiFi | ⏳ 按 Android 11 HIDL 1.3 适配 |
-| 假蓝牙 | ⏳ 按 Android 11 `system/bt` 适配 |
+| 分支/脚本 | ✅ `android11-mali-fakewifi-bt` |
+| AOSP 11 编译 | ✅ 成功，产物 `/path/to/aosp-images11/{system,vendor}-cur.tgz`（516M / 137M） |
+| 成品镜像 | ✅ `redroid/redroid:11.0.0-a-mali-wifi-bt`（1.61GB） |
+| Mali | ✅ `boot_completed=1`、`GLES: ARM, Mali-G610, OpenGL ES 3.2 v1.g13p0...`、`sys.gmali.version=g13p0-01eac0-x-3@0` |
+| 假 WiFi | ✅ `Wifi is enabled`、`numSupplicantCrashes=0`、wificond 加载 shim、开机自动启用 |
+| 假蓝牙 | ✅ `state: ON`、`enabled: true`、`Address: 3C:5A:B4:01:02:03` |
+| crash buffer | ✅ 0 |
 
 ## 为什么 Android 11 可以直接用 Android 12 的 Mali 栈
 
@@ -130,6 +131,18 @@ RootCanal 模拟控制器，不需要 13 的自定义 `libbt-vendor`。
   `LOG(FATAL)` 降为 `LOG(ERROR)`；
 - `system/bt/hci/src/hci_layer.cc`：HCI 线程 RT 失败不再 `goto error`。
 
+## 编译时踩的坑（本次已修）
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| `wifi_hal_fallback.cpp: android-base/logging.h not found` | fallback 静态库只带 `libhardware_legacy_headers` | 改用 `log/log.h`，给模块加 `liblog_headers` |
+| `no member named wifi_get_supported_iface_name` | A11 的 `wifi_hal_fn` 没有这个成员（A12 才有） | 从桩代码删除该函数和赋值 |
+| `cannot locate symbol AHardwareBuffer_getId` | g13p0 的 `libGLES_mali.so` 需要 API 31 的 C 接口，A11 只暴露了 C++ `GraphicBuffer::getId()` | 在 `libnativewindow` backport 该包装并加入导出表 |
+| `libnativewindow ABI has EXTENDING CHANGES` | LLNDK ABI 检查把新增符号也判失败 | `SKIP_ABI_CHECKS=true m`（新增符号向后兼容） |
+| BT `gatt_free` SIGSEGV | `BTU_StartUp` 拿不到 `SCHED_FIFO` 后走 `BTU_ShutDown → btu_free_core`，但 `btu_init_core` 尚未执行 | `btu_init.cc` 的 RT 失败改为记录错误并继续 |
+| 重跑 apply 后 `wifi11.mk` 不存在 | `apply-mali11.sh` 的 `rm -rf` 删掉了 wifi11 | 改为增量覆盖，保留 `wifi11/` |
+| 构建失败仍打包旧镜像 | 脚本缺 `pipefail` | `build-aosp11.sh` 加 `set -o pipefail` |
+
 ## 验证
 
 ```bash
@@ -139,8 +152,25 @@ docker exec redroid-a11 sh -c 'getprop ro.hardware.egl'          # mali
 docker exec redroid-a11 sh -c 'dumpsys SurfaceFlinger | grep GLES'
 # GLES: ARM, Mali-G610, OpenGL ES 3.2 v1.g13p0-...
 docker exec redroid-a11 sh -c 'dumpsys wifi | grep -m1 "Wi-Fi is"'
-docker exec redroid-a11 sh -c 'cmd bluetooth_manager get-state'  # ON
+# Wi-Fi is enabled
+docker exec redroid-a11 sh -c 'dumpsys bluetooth_manager | grep -E "state:|address:"'
+# state: ON
+# address: 3C:5A:B4:01:02:03
 docker exec redroid-a11 sh -c 'logcat -b crash -d | wc -l'      # 0
+```
+
+实测结果（2026-12-10）：
+
+```text
+sys.boot_completed=1
+ro.build.version.release=11
+ro.hardware.egl=mali
+sys.gmali.version=g13p0-01eac0-x-3@0
+GLES: ARM, Mali-G610, OpenGL ES 3.2 v1.g13p0-01eac0.bce9c6a1f205f86589d60cabb0509764
+Wi-Fi is enabled
+mWifiLogProto.numSupplicantCrashes=0
+bluetooth_manager: enabled=true, state=ON, address=3C:5A:B4:01:02:03
+crash buffer: 0 lines
 ```
 
 启动参数：
@@ -180,8 +210,12 @@ allocator 4.0 service 和 `libGLES_mali.so` 存在，再用
 
 ## 待办
 
-1. 同步完成 → `apply-*` → 首次全量编译。
-2. 首次启动重点看 `logcat`：mapper 4.0 impl 的 `dlopen`、`libgralloctypes`
-   符号、dma_heap 权限。
-3. 若 32 位 HAL 链接报错，先只保证 64 位路径（`libui` 是 64 位）。
-4. 验证通过后补 console 目录项、README 镜像表和打包/导入记录。
+1. 验证容器 `redroid-a11`（端口 5581，数据
+   `/path/to/redroid-work/a11-test-data3`）当前为手工验证用；
+   长期使用建议走控制台实例。
+2. 控制台暂未接入：控制台创建实例时只传了 gpu/分辨率参数，
+   没有传 `androidboot.redroid_fake_wifi/bt/gps=1`，也没有自动执行
+   `fake-wifi-setup.sh`。接入时两者都要补，否则镜像能启动但假 WiFi 不会启用。
+3. 假 WiFi 仍只到「开关 + 发起扫描」层级；扫描结果为空，不伪造 AP。
+4. 蓝牙为 RootCanal 模拟控制器，可开关/配对，但没有真实射频。
+5. 32 位运行时已包含；GApps 未包含。

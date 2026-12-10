@@ -20,6 +20,7 @@
 | `dyt/redroid:13.0.0-arm64-fake-wifi-gapps` | ~4.4GB | 32 位兼容 + MindTheGapps（GmsCore/Play Store 已验证） |
 | `redroid/redroid:13.0.0-a-mali-fakewifi` | ~1.68GB | A 路线自编译；32/64 位、非 GApps、Mali + 假 WiFi |
 | `redroid/redroid:13.0.0-a-mali-fakewifi-bt` | ~1.68GB | A 路线；32/64 位、非 GApps、Mali + 假 WiFi（开机自动启用）+ 假蓝牙（HCI socketpair） |
+| `redroid/redroid:11.0.0-a-mali-wifi-bt` | ~1.61GB | 自编译 Android 11；32/64 位、非 GApps、Mali（g13p0）+ 假 WiFi（HIDL 1.3）+ 假蓝牙（RootCanal） |
 
 启动（三版通用，`<img>` 换 tag）：
 ```bash
@@ -86,6 +87,12 @@ nsenter -t $PID -n ip link set wlan0 up
 3. gapps 的 tar **不存硬链接内容**（overlay APK 变 0 字节）→ 必须用 `docker import tgz` + `docker cp` 取内容（脚本 `gapps-assemble2.sh`）；
 4. `import --platform linux/arm64 --change 'ENTRYPOINT ["/init","androidboot.hardware=redroid"]'`。
 参考脚本：`patches/aosp-mali/{rebuild-root,build-gapps-image,gapps-assemble2,slim-v2,boot-check,cold-test3}.sh`。
+
+## Android 11（自编译）
+见 `docs/11-android11-build.md`。Android 11 已内置 gralloc4，直接复用 Android 12
+的 g13p0 Mali 用户态；额外 backport 了 `AHardwareBuffer_getId` 并打包 VNDK
+`libdmabufheap`。镜像 `redroid/redroid:11.0.0-a-mali-wifi-bt` 已验证
+boot / Mali / 假 WiFi / 假蓝牙，crash buffer 为空。
 
 ## 后续版本（Android 12/14/15/16）的制作思路
 1. `repo init -b android-12.0.0_r34`（14/15/16 同理）+ redroid-patches `apply-patch.sh`；
