@@ -73,11 +73,37 @@ new = """  if (!hci_thread.EnableRealTimeScheduling()) {
               __func__);
   }
 """
-if old not in s:
+if old in s:
+    s = s.replace(old, new, 1)
+elif "continuing without RT" not in s:
     raise SystemExit("hci_layer.cc: RT scheduling marker not found")
-s = s.replace(old, new, 1)
 write(hci, s)
 print("hci RT scheduling patch ok")
+
+# BTU_StartUp() calls BTU_ShutDown() -> btu_free_core() when the start-up
+# thread cannot get SCHED_FIFO.  btu_init_core() has not run yet at that
+# point, so gatt_free() walks an uninitialised list and SIGSEGVs.  Keep the
+# stack starting without RT instead (the container has no CAP_SYS_NICE).
+btu_init = os.path.join(src, "system/bt/stack/btu/btu_init.cc")
+s = read(btu_init)
+old = """  if (!bt_startup_thread.EnableRealTimeScheduling()) {
+    LOG(ERROR) << __func__ << ": Unable to set real time scheduling policy for "
+               << bt_startup_thread;
+    BTU_ShutDown();
+    return;
+  }
+"""
+new = """  if (!bt_startup_thread.EnableRealTimeScheduling()) {
+    LOG(ERROR) << __func__ << ": Unable to set real time scheduling policy for "
+               << bt_startup_thread << "; continuing without RT";
+  }
+"""
+if old in s:
+    s = s.replace(old, new, 1)
+elif "continuing without RT" not in s:
+    raise SystemExit("btu_init.cc: RT scheduling marker not found")
+write(btu_init, s)
+print("btu_init RT scheduling patch ok")
 PY
 
 echo "applied Android 11 Bluetooth compatibility patches to $SRC"
