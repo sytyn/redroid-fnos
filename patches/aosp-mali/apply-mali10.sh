@@ -22,6 +22,10 @@ for d in mapper allocator; do
   rm -rf "$SRC/hardware/interfaces/graphics/$d/4.0"
   cp -a "$A11_SRC/hardware/interfaces/graphics/$d/4.0" \
         "$SRC/hardware/interfaces/graphics/$d/4.0"
+  # VTS modules reference A11-only test deps (libgralloctypes, AIDL common);
+  # they are not needed for the image.
+  rm -rf "$SRC/hardware/interfaces/graphics/$d/4.0/vts" \
+         "$SRC/hardware/interfaces/graphics/$d/4.0/utils/vts"
 done
 
 # 3. minimal Gralloc4 for Android 10's libui
@@ -79,13 +83,14 @@ print("GraphicBufferMapper.h ok")
 
 gm = os.path.join(src, "frameworks/native/libs/ui/GraphicBufferMapper.cpp")
 s = read(gm)
-if "<ui/Gralloc4.h>" not in s:
-    s = s.replace("#include <ui/Gralloc3.h>\n",
-                  "#include <ui/Gralloc3.h>\n#include <ui/Gralloc4.h>\n", 1)
-if "Gralloc4Mapper::preload" not in s:
-    s = s.replace("    Gralloc3Mapper::preload();\n",
-                  "    Gralloc3Mapper::preload();\n    Gralloc4Mapper::preload();\n", 1)
-old = """    mMapper = std::make_unique<const Gralloc3Mapper>();
+if "Gralloc4Mapper" not in s:
+    if "<ui/Gralloc4.h>" not in s:
+        s = s.replace("#include <ui/Gralloc3.h>\n",
+                      "#include <ui/Gralloc3.h>\n#include <ui/Gralloc4.h>\n", 1)
+    if "Gralloc4Mapper::preload" not in s:
+        s = s.replace("    Gralloc3Mapper::preload();\n",
+                      "    Gralloc3Mapper::preload();\n    Gralloc4Mapper::preload();\n", 1)
+    old = """    mMapper = std::make_unique<const Gralloc3Mapper>();
     if (!mMapper->isLoaded()) {
         mMapper = std::make_unique<const Gralloc2Mapper>();
         mMapperVersion = Version::GRALLOC_2;
@@ -93,7 +98,7 @@ old = """    mMapper = std::make_unique<const Gralloc3Mapper>();
         mMapperVersion = Version::GRALLOC_3;
     }
 """
-new = """    mMapper = std::make_unique<const Gralloc4Mapper>();
+    new = """    mMapper = std::make_unique<const Gralloc4Mapper>();
     if (mMapper->isLoaded()) {
         mMapperVersion = Version::GRALLOC_4;
         return;
@@ -106,26 +111,27 @@ new = """    mMapper = std::make_unique<const Gralloc4Mapper>();
         mMapperVersion = Version::GRALLOC_3;
     }
 """
-if old not in s:
-    raise SystemExit("GraphicBufferMapper.cpp: constructor marker not found")
-s = s.replace(old, new, 1)
-write(gm, s)
+    if old not in s:
+        raise SystemExit("GraphicBufferMapper.cpp: constructor marker not found")
+    s = s.replace(old, new, 1)
+    write(gm, s)
 print("GraphicBufferMapper.cpp ok")
 
 # --- GraphicBufferAllocator: try Gralloc4 first ---
 ga = os.path.join(src, "frameworks/native/libs/ui/GraphicBufferAllocator.cpp")
 s = read(ga)
-if "<ui/Gralloc4.h>" not in s:
-    s = s.replace("#include <ui/Gralloc3.h>\n",
-                  "#include <ui/Gralloc3.h>\n#include <ui/Gralloc4.h>\n", 1)
-old = """    mAllocator = std::make_unique<const Gralloc3Allocator>(
+if "Gralloc4Allocator" not in s:
+    if "<ui/Gralloc4.h>" not in s:
+        s = s.replace("#include <ui/Gralloc3.h>\n",
+                      "#include <ui/Gralloc3.h>\n#include <ui/Gralloc4.h>\n", 1)
+    old = """    mAllocator = std::make_unique<const Gralloc3Allocator>(
             reinterpret_cast<const Gralloc3Mapper&>(mMapper.getGrallocMapper()));
     if (!mAllocator->isLoaded()) {
         mAllocator = std::make_unique<const Gralloc2Allocator>(
                 reinterpret_cast<const Gralloc2Mapper&>(mMapper.getGrallocMapper()));
     }
 """
-new = """    mAllocator = std::make_unique<const Gralloc4Allocator>(
+    new = """    mAllocator = std::make_unique<const Gralloc4Allocator>(
             reinterpret_cast<const Gralloc4Mapper&>(mMapper.getGrallocMapper()));
     if (!mAllocator->isLoaded()) {
         mAllocator = std::make_unique<const Gralloc3Allocator>(
@@ -136,10 +142,10 @@ new = """    mAllocator = std::make_unique<const Gralloc4Allocator>(
                 reinterpret_cast<const Gralloc2Mapper&>(mMapper.getGrallocMapper()));
     }
 """
-if old not in s:
-    raise SystemExit("GraphicBufferAllocator.cpp: allocator marker not found")
-s = s.replace(old, new, 1)
-write(ga, s)
+    if old not in s:
+        raise SystemExit("GraphicBufferAllocator.cpp: allocator marker not found")
+    s = s.replace(old, new, 1)
+    write(ga, s)
 print("GraphicBufferAllocator.cpp ok")
 
 # --- AHardwareBuffer_getId backport (A12 Mali EGL needs it) ---
@@ -183,6 +189,8 @@ s = read(nw_map)
 if "AHardwareBuffer_getId" not in s:
     old = "    AHardwareBuffer_getNativeHandle; # llndk # apex\n"
     if old not in s:
+        old = "    AHardwareBuffer_getNativeHandle; # vndk\n"
+    if old not in s:
         raise SystemExit("libnativewindow.map.txt: marker not found")
     s = s.replace(old, old + "    AHardwareBuffer_getId; # llndk # introduced=31\n", 1)
     write(nw_map, s)
@@ -205,20 +213,18 @@ if "BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES" not in s:
 write(board, s)
 print("BoardConfig.mk ok")
 
-prop = os.path.join(src, "device/redroid/redroid.prop")
+prop = os.path.join(src, "device/redroid/redroid.mk")
 s = read(prop)
-for line in [
-    "ro.hardware.egl=mali",
-    "ro.hardware.gralloc=redroid",
-    "ro.hardware.vulkan=rk3588",
-    "ro.board.platform=rk3588",
-]:
-    if line not in s:
-        if not s.endswith("\n"):
-            s += "\n"
-        s += line + "\n"
-write(prop, s)
-print("redroid.prop ok")
+if "ro.hardware.egl=mali" not in s:
+    if not s.endswith("\n"):
+        s += "\n"
+    s += ("\nPRODUCT_PROPERTY_OVERRIDES += \\\n"
+          "    ro.hardware.egl=mali \\\n"
+          "    ro.hardware.gralloc=redroid \\\n"
+          "    ro.hardware.vulkan=rk3588 \\\n"
+          "    ro.board.platform=rk3588\n")
+    write(prop, s)
+print("redroid.mk props ok")
 PY
 
 echo "applied Android 10 Mali gralloc4 overlay to $SRC"

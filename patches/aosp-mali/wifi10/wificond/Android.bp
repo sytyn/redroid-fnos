@@ -6,5 +6,4 @@ cc_library_shared {
     srcs: ["wificond_shim.cpp"],
     shared_libs: ["libdl", "libc", "libm", "liblog"],
     compile_multilib: "64",
-    installable: true,
 }

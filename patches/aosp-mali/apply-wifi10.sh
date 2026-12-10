@@ -22,23 +22,27 @@ s = open(vendor_mk).read()
 if "mali10/wifi10/wifi10.mk" not in s:
     s += "\n" + line + "\n"
     open(vendor_mk, "w").write(s)
-print("vendor.mk wifi11 ok")
+print("vendor.mk wifi10 ok")
 
 # Preload the nl80211 shim into the real HIDL wpa_supplicant service.
-# Android 10 ships supplicant HIDL 1.3 (not 1.4 as in Android 12).
+# Android 10's HIDL 1.2 implementation is built into wpa_supplicant and the
+# AOSP tree has no service .rc; wifi10/wpa_supplicant.rc provides one.
 rc = os.path.join(
     src,
     "external/wpa_supplicant_8/wpa_supplicant/hidl/1.2/"
     "android.hardware.wifi.supplicant-service.rc")
-s = open(rc).read()
-if "libwificond_nl80211shim" not in s:
-    s = s.replace(
-        "    class main\n",
-        "    class main\n"
-        "    setenv LD_PRELOAD /vendor/lib64/libwificond_nl80211shim.so\n",
-        1)
-    open(rc, "w").write(s)
-print("wpa_supplicant rc ok")
+if os.path.exists(rc):
+    s = open(rc).read()
+    if "libwificond_nl80211shim" not in s:
+        s = s.replace(
+            "    class main\n",
+            "    class main\n"
+            "    setenv LD_PRELOAD /vendor/lib64/libwificond_nl80211shim.so\n",
+            1)
+        open(rc, "w").write(s)
+    print("wpa_supplicant rc patched")
+else:
+    print("AOSP supplicant rc absent; using overlay wpa_supplicant.rc")
 
 # Android 10 wificond also uses send() on a connected netlink socket.  The
 # shim interposes sendto(); make wificond use sendto() with an explicit kernel

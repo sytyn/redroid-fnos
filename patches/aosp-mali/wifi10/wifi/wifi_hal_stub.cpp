@@ -90,15 +90,6 @@ wifi_error get_iface_name(wifi_interface_handle iface, char* name, size_t len) {
   return WIFI_SUCCESS;
 }
 
-// STA virtual iface creation: the boot rc has already renamed eth0 -> wlan0,
-// so succeed for that exact name; the service verifies via if_nametoindex.
-wifi_error virtual_iface_create(wifi_handle, const char* ifname, wifi_interface_type) {
-  return strcmp(ifname, "wlan0") == 0 ? WIFI_SUCCESS : WIFI_ERROR_NOT_SUPPORTED;
-}
-wifi_error virtual_iface_delete(wifi_handle, const char*) {
-  return WIFI_SUCCESS;
-}
-
 // scan via gscan: no real scan support — report that scanning is not
 // supported (framework then keeps the toggle on without scan loops).
 wifi_error start_gscan(wifi_request_id, wifi_interface_handle, wifi_scan_cmd_params,
@@ -153,8 +144,6 @@ extern "C" wifi_error init_wifi_vendor_hal_func_table(wifi_hal_fn* fn) {
   fn->wifi_get_firmware_version = get_stub_version;
   fn->wifi_get_ifaces = get_ifaces;
   fn->wifi_get_iface_name = get_iface_name;
-  fn->wifi_virtual_interface_create = virtual_iface_create;
-  fn->wifi_virtual_interface_delete = virtual_iface_delete;
   fn->wifi_set_country_code = [](wifi_interface_handle, const char*) { return WIFI_SUCCESS; };
   fn->wifi_get_link_stats = get_link_stats;
   fn->wifi_set_link_stats = set_link_stats;
