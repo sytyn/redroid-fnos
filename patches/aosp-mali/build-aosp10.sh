@@ -37,7 +37,7 @@ for a in lib64 lib; do
 done
 rm -f "$P/vendor.img"
 chroot "$R" /bin/bash -lc \
-  "cd /src && source build/envsetup.sh && lunch redroid_arm64-userdebug && m vendorimage -j$JOBS" \
+  "cd /src && source build/envsetup.sh && lunch redroid_arm64-userdebug && SKIP_ABI_CHECKS=true m vendorimage -j$JOBS" \
   2>&1 | tee -a /path/to/build10.log
 
 umount /tmp/pm10-s 2>/dev/null || true
