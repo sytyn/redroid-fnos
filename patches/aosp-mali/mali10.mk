@@ -49,11 +49,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     android.hardware.graphics.allocator@4.0-service \
     android.hardware.graphics.allocator@4.0 \
-    android.hardware.graphics.mapper@4.0 \
-    libbinder_ndk \
-    libbinder \
-    libbinderthreadstate \
-    libandroid_runtime_lazy
+    android.hardware.graphics.mapper@4.0
 
 # g13p0's eglSetDamageRegionKHR() returns EGL_BAD_ACCESS and hwui treats that
 # as fatal; disable buffer-age partial updates.

@@ -31,7 +31,10 @@ mkdir -p /path/to/aosp-images10 /tmp/pm10-s /tmp/pm10-v
 for a in lib64 lib; do
   for f in android.hardware.graphics.mapper@4.0.so \
            android.hardware.graphics.allocator@4.0.so \
-           libbinder_ndk.so; do
+           libbinder_ndk.so \
+           libbinder.so \
+           libbinderthreadstate.so \
+           libandroid_runtime_lazy.so; do
     [ -f "$P/system/$a/$f" ] && cp -f "$P/system/$a/$f" "$P/vendor/$a/$f"
   done
 done
