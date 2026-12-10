@@ -9,7 +9,7 @@ APP_DIR="${APP_DIR:-/path/to/redroid-app}"
 mkdir -p "$WORK"
 
 if [ "$REPO_DIR/console" != "$WORK" ]; then
-    cp -a "$REPO_DIR/console/index.js" "$REPO_DIR/console/public" "$REPO_DIR/console/Dockerfile" "$WORK/"
+    cp -a "$REPO_DIR/console/index.js" "$REPO_DIR/console/public" "$REPO_DIR/console/Dockerfile" "$REPO_DIR/console/fake-wifi-setup.sh" "$WORK/"
     if [ -d "$WORK/wss" ]; then
         cp "$REPO_DIR/console/wss-config.yml" "$WORK/wss/config.yml"
     fi

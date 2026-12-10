@@ -210,12 +210,14 @@ allocator 4.0 service 和 `libGLES_mali.so` 存在，再用
 
 ## 待办
 
-1. 验证容器 `redroid-a11`（端口 5581，数据
-   `/path/to/redroid-work/a11-test-data3`）当前为手工验证用；
-   长期使用建议走控制台实例。
-2. 控制台暂未接入：控制台创建实例时只传了 gpu/分辨率参数，
-   没有传 `androidboot.redroid_fake_wifi/bt/gps=1`，也没有自动执行
-   `fake-wifi-setup.sh`。接入时两者都要补，否则镜像能启动但假 WiFi 不会启用。
+1. 控制台实例 `android11a`（端口 5565）已跑通；手工验证容器
+   `redroid-a11`（端口 5581，数据
+   `/path/to/redroid-work/a11-test-data3`）可删除。
+2. 控制台已接入：实例会传 `androidboot.redroid_fake_wifi/bt/gps/net=1`，
+   并在容器启动后自动执行 `fake-wifi-setup.sh` 把宿主 dummy 移入容器
+   netns。控制台容器需要 `--privileged --pid=host` 和镜像内 `iproute2`
+   （`console/Dockerfile` 已加），否则 `ip link`/`nsenter` 无法操作宿主
+   netns。
 3. 假 WiFi 仍只到「开关 + 发起扫描」层级；扫描结果为空，不伪造 AP。
 4. 蓝牙为 RootCanal 模拟控制器，可开关/配对，但没有真实射频。
 5. 32 位运行时已包含；GApps 未包含。

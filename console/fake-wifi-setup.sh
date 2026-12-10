@@ -8,20 +8,31 @@
 CID_NAME="${1:-redroid-13aosp}"
 PID=$(docker inspect -f '{{.State.Pid}}' "$CID_NAME" 2>/dev/null)
 [ -n "$PID" ] || { echo "container $CID_NAME not running" >&2; exit 1; }
+
 if nsenter -t "$PID" -n ip link show wlan0 >/dev/null 2>&1; then
   nsenter -t "$PID" -n ip link set wlan0 up 2>/dev/null
   echo "wlan0 already present in $CID_NAME"
   exit 0
 fi
-modprobe dummy numdummies=1 2>/dev/null
-n=1
-while ip link show redwdummy >/dev/null 2>&1 && [ $n -lt 20 ]; do
-  n=$((n + 1))
-  sleep 1
-done
-ip link show redwdummy >/dev/null 2>&1 && { echo "timed out waiting for redwdummy" >&2; exit 1; }
+
+# Create a dummy device in the host netns, move it into the container and
+# rename it there.  Do not rely on modprobe/numdummies: the dummy module is
+# usually already loaded, and `ip link add ... type dummy` also autoloads it.
+ip link show redwdummy >/dev/null 2>&1 && ip link del redwdummy 2>/dev/null
+ip link add redwdummy type dummy 2>/dev/null || {
+  # Fall back to the module parameter path on kernels without rtnetlink
+  # autoload.  dummy0 may be the name the module creates.
+  modprobe dummy 2>/dev/null || true
+  ip link show dummy0 >/dev/null 2>&1 && ip link set dummy0 name redwdummy
+}
+ip link show redwdummy >/dev/null 2>&1 || { echo "cannot create dummy iface" >&2; exit 1; }
+
 ip link set redwdummy down
-ip link set redwdummy name wlan0 || { ip link del redwdummy 2>/dev/null; echo "rename failed" >&2; exit 1; }
-ip link set wlan0 netns "$PID" || { ip link del wlan0 2>/dev/null; echo "move into netns failed" >&2; exit 1; }
+ip link set redwdummy netns "$PID" || { ip link del redwdummy 2>/dev/null; echo "move into netns failed" >&2; exit 1; }
+nsenter -t "$PID" -n ip link set redwdummy name wlan0 || {
+  nsenter -t "$PID" -n ip link del redwdummy 2>/dev/null
+  echo "rename to wlan0 failed" >&2
+  exit 1
+}
 nsenter -t "$PID" -n ip link set wlan0 up 2>/dev/null
 echo "wlan0 ready in $CID_NAME (pid $PID)"

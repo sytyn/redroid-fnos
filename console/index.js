@@ -29,6 +29,7 @@ const CATALOG = [
   { android: '9', image: 'redroid/redroid:9.0.0-latest', gpu: 'guest', verified: false },
   { android: '10', image: 'redroid/redroid:10.0.0-latest', gpu: 'guest', verified: true },
   { android: '11', image: 'redroid/redroid:11.0.0-latest', gpu: 'guest', verified: false },
+  { android: '11 (AOSP 自编译·Mali+假WiFi/蓝牙)', image: 'redroid/redroid:11.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, verified: true },
   { android: '12', image: 'redroid/redroid:12.0.0_64only-latest', gpu: 'guest', verified: true },
   { android: '12 (RK3588)', image: 'iceblacktea/redroid-arm64:12.0.0-250116', gpu: 'mali', verified: true },
   { android: '13', image: 'redroid/redroid:13.0.0-latest', gpu: 'guest', verified: false },
@@ -180,7 +181,23 @@ function buildCreateArgs(inst) {
     'androidboot.use_memfd=' + (inst.gpu === 'mali' ? 'false' : 'true'),
     'androidboot.redroid_adbd_bind_eth0=0',
     'ro.adb.secure=0');
+  if (inst.fake) {
+    args.push(
+      'androidboot.redroid_fake_wifi=1',
+      'androidboot.redroid_fake_gps=1',
+      'androidboot.redroid_fake_bt=1',
+      'androidboot.redroid_fake_net=1');
+  }
   return args;
+}
+
+function setupFakeWifi(container) {
+  return new Promise((resolve) => {
+    execFile('/bin/sh', [path.join(__dirname, 'fake-wifi-setup.sh'), container],
+      { env: ENV, timeout: 30000 }, (err, stdout, stderr) => {
+        resolve({ ok: !err, out: ((stdout || '') + (stderr || '')).trim() });
+      });
+  });
 }
 
 async function stopContainer(name) {
@@ -236,6 +253,13 @@ async function startInstance(id) {
         log(t, (lg.stdout + lg.stderr).slice(-4000) || '（容器无输出）');
         fail(t, 'CONTAINER_EXITED', '容器启动后立即退出，查看日志');
         return;
+      }
+
+      if (inst.fake) {
+        step(t, 'wifi', '准备宿主机 wlan0');
+        const w = await setupFakeWifi(inst.container);
+        if (!w.ok) log(t, 'fake-wifi-setup 失败: ' + w.out);
+        else log(t, w.out || 'wlan0 已就绪');
       }
 
       step(t, 'adb', '等待 ADB 连接');
@@ -472,6 +496,7 @@ async function api(req, res, route, query) {
     const inst = {
       id, name: b.name || ('Android ' + id), image: b.image,
       gpu: b.gpu === 'mali' ? 'mali' : 'guest',
+      fake: b.fake !== undefined ? !!b.fake : /(?:a-mali|mali-wifi)/i.test(b.image),
       width: +b.width || 1080, height: +b.height || 1920, dpi: +b.dpi || 320, fps: +b.fps || 30,
       port: +port, dataDir: b.dataDir || path.join(DATA, id), container: 'redroid-' + id,
     };
@@ -487,8 +512,8 @@ async function api(req, res, route, query) {
     if (method === 'PATCH') {
       if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
       const b = JSON.parse((await readBody(req)).toString('utf8') || '{}');
-      for (const k of ['name', 'width', 'height', 'dpi', 'fps', 'gpu', 'port']) {
-        if (b[k] !== undefined) inst[k] = (k === 'name' || k === 'gpu') ? b[k] : +b[k];
+      for (const k of ['name', 'width', 'height', 'dpi', 'fps', 'gpu', 'port', 'fake']) {
+        if (b[k] !== undefined) inst[k] = (k === 'name' || k === 'gpu') ? b[k] : (k === 'fake' ? !!b[k] : +b[k]);
       }
       await saveInstances();
       return json(res, 200, { ok: true, instance: inst, note: '分辨率/端口变更需重启容器生效' });
