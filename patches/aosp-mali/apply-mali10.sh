@@ -196,6 +196,20 @@ if "AHardwareBuffer_getId" not in s:
     write(nw_map, s)
 print("AHardwareBuffer_getId export ok")
 
+# --- VNDK list: the 4.0 interface libs are new VNDK-SP/core entries ---
+vndk_list = os.path.join(src, "build/make/target/product/gsi/29.txt")
+s = read(vndk_list)
+if "mapper@4.0.so" not in s:
+    s = s.replace("VNDK-SP: android.hardware.graphics.mapper@3.0.so\n",
+                  "VNDK-SP: android.hardware.graphics.mapper@3.0.so\n"
+                  "VNDK-SP: android.hardware.graphics.mapper@4.0.so\n", 1)
+if "allocator@4.0.so" not in s:
+    s = s.replace("VNDK-core: android.hardware.graphics.allocator@3.0.so\n",
+                  "VNDK-core: android.hardware.graphics.allocator@3.0.so\n"
+                  "VNDK-core: android.hardware.graphics.allocator@4.0.so\n", 1)
+write(vndk_list, s)
+print("VNDK list ok")
+
 # --- vendor/device wiring ---
 vendor_mk = os.path.join(src, "vendor/redroid/vendor.mk")
 s = read(vendor_mk)
