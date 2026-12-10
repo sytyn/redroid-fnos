@@ -13,6 +13,7 @@ do_start() {
     docker rm -f "$NAME" >/dev/null 2>&1
 
     local args=(-d --name "$NAME" --network host --stop-timeout 30
+        --privileged --pid=host --cap-add SYS_ADMIN --cap-add NET_ADMIN
         -v /var/run/docker.sock:/var/run/docker.sock
         -v /usr/bin/docker:/usr/local/bin/docker:ro
         -v "$TARGET":/target
