@@ -30,6 +30,71 @@ for a in lib64 lib; do
     fi
 done
 
+# A10 and A11 runtime libraries share sonames, but A10 vendor binaries and the
+# A11 GPU stack need different versions in the same sphal namespace.  Rename
+# the whole A11 runtime with an _a11 suffix and rewrite its dependents.
+python3 - "$MALI" <<'PY'
+import os
+import subprocess
+import sys
+
+mali = sys.argv[1]
+
+rename = {
+    "libc++.so": "libc++_a11.so",
+    "libbase.so": "libbase_a11.so",
+    "libhidlbase.so": "libhidlbase_a11.so",
+    "libutils.so": "libutils_a11.so",
+    "libcutils.so": "libcutils_a11.so",
+    "libvndksupport.so": "libvndksupport_a11.so",
+    "libprocessgroup.so": "libprocessgroup_a11.so",
+    "libcgrouprc.so": "libcgrouprc_a11.so",
+    "libdl_android.so": "libdl_android_a11.so",
+    "libbinder.so": "libbinder_a11.so",
+    "libbinderthreadstate.so": "libbinderthreadstate_a11.so",
+    "libbinder_ndk.so": "libbinder_ndk_a11.so",
+    "libandroid_runtime_lazy.so": "libandroid_runtime_lazy_a11.so",
+    "liblog.so": "liblog_a11.so",
+}
+
+runtime = list(rename.keys())
+gpu = [
+    "egl/libGLES_mali.so",
+    "hw/android.hardware.graphics.mapper@4.0-impl-bifrost.so",
+    "hw/android.hardware.graphics.mapper@4.0-impl.so",
+    "android.hardware.graphics.mapper@4.0.so",
+    "libgralloctypes.so",
+    "android.hardware.graphics.common-V1-ndk_platform.so",
+    "android.hardware.common-V1-ndk_platform.so",
+    "libdmabufheap.so",
+    "arm.graphics-V3-ndk_platform.so",
+]
+
+
+def run(args):
+    subprocess.run(args, check=False, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+
+
+for a in ("lib64", "lib"):
+    d = os.path.join(mali, a)
+    # rewrite NEEDED of GPU stack + runtime
+    for rel in gpu + runtime:
+        p = os.path.join(d, rel)
+        if not os.path.isfile(p):
+            continue
+        for old, new in rename.items():
+            run(["patchelf", "--replace-needed", old, new, p])
+    # rename the runtime files themselves
+    for old, new in rename.items():
+        p = os.path.join(d, old)
+        if not os.path.isfile(p):
+            continue
+        run(["patchelf", "--set-soname", new, p])
+        os.replace(p, os.path.join(d, new))
+print("A11 runtime renamed to *_a11")
+PY
+
 # 2. AHardwareBuffer_getId backport (the A11 GPU stack needs it)
 python3 - "$SRC" <<'PY'
 import os

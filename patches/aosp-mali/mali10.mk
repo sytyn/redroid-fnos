@@ -30,11 +30,42 @@ MALI_FILES := \
     lib/android.hardware.common-V1-ndk_platform.so \
     lib64/android.hardware.graphics.mapper@4.0.so \
     lib/android.hardware.graphics.mapper@4.0.so
+MALI_RUNTIME := \
+    lib64/libc++_a11.so \
+    lib/libc++_a11.so \
+    lib64/libbase_a11.so \
+    lib/libbase_a11.so \
+    lib64/libhidlbase_a11.so \
+    lib/libhidlbase_a11.so \
+    lib64/libutils_a11.so \
+    lib/libutils_a11.so \
+    lib64/libcutils_a11.so \
+    lib/libcutils_a11.so \
+    lib64/libvndksupport_a11.so \
+    lib/libvndksupport_a11.so \
+    lib64/libprocessgroup_a11.so \
+    lib/libprocessgroup_a11.so \
+    lib64/libcgrouprc_a11.so \
+    lib/libcgrouprc_a11.so \
+    lib64/libdl_android_a11.so \
+    lib/libdl_android_a11.so \
+    lib64/libbinder_a11.so \
+    lib/libbinder_a11.so \
+    lib64/libbinderthreadstate_a11.so \
+    lib/libbinderthreadstate_a11.so \
+    lib64/libbinder_ndk_a11.so \
+    lib/libbinder_ndk_a11.so \
+    lib64/libandroid_runtime_lazy_a11.so \
+    lib/libandroid_runtime_lazy_a11.so \
+    lib64/liblog_a11.so \
+    lib/liblog_a11.so
+
 MALI_DEPS := \
     arm.graphics-V3-ndk_platform.so
 
 PRODUCT_COPY_FILES += \
     $(foreach f,$(MALI_FILES),vendor/redroid/mali10/$(f):$(TARGET_COPY_OUT_VENDOR)/$(f)) \
+    $(foreach f,$(MALI_RUNTIME),vendor/redroid/mali10/$(f):$(TARGET_COPY_OUT_VENDOR)/$(f)) \
     $(foreach f,$(MALI_DEPS),vendor/redroid/mali10/lib64/$(f):$(TARGET_COPY_OUT_VENDOR)/lib64/$(f)) \
     $(foreach f,$(MALI_DEPS),vendor/redroid/mali10/lib/$(f):$(TARGET_COPY_OUT_VENDOR)/lib/$(f)) \
     vendor/redroid/mali10/mali10.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/mali10.rc
