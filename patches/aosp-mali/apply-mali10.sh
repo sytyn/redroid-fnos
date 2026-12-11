@@ -173,6 +173,45 @@ if "namespace.sphal.search.paths += /system/${LIB}\n" not in s:
     write(ld, s)
 print("ld.config sphal /system ok")
 
+# 3b. A10's bionic elf.h uses the old Android-private RELR tags
+# (0x6fffe000); Android 11 prebuilts use the standard 36/35/37.  Teach the
+# linker both so the prebuilt GPU stack's RELR relocations are applied.
+elfh = os.path.join(src, "bionic/libc/include/elf.h")
+s = read(elfh)
+if "DT_ANDROID_RELR" not in s:
+    old = """#define DT_RELR 0x6fffe000
+#define DT_RELRSZ 0x6fffe001
+#define DT_RELRENT 0x6fffe003
+#define DT_RELRCOUNT 0x6fffe005"""
+    new = """// Standard RELR tags (used by Android 11+ prebuilts).
+#define DT_RELR 36
+#define DT_RELRSZ 35
+#define DT_RELRENT 37
+// Old Android-private RELR tags, kept for compatibility.
+#define DT_ANDROID_RELR 0x6fffe000
+#define DT_ANDROID_RELRSZ 0x6fffe001
+#define DT_ANDROID_RELRENT 0x6fffe003
+#define DT_ANDROID_RELRCOUNT 0x6fffe005"""
+    if old not in s:
+        raise SystemExit("bionic elf.h: RELR marker not found")
+    s = s.replace(old, new, 1)
+    write(elfh, s)
+print("bionic elf.h RELR tags ok")
+
+ldr = os.path.join(src, "bionic/linker/linker.cpp")
+s = read(ldr)
+if "DT_ANDROID_RELR:" not in s:
+    s = s.replace("      case DT_RELR:\n",
+                  "      case DT_RELR:\n      case DT_ANDROID_RELR:\n", 1)
+    s = s.replace("      case DT_RELRSZ:\n",
+                  "      case DT_RELRSZ:\n      case DT_ANDROID_RELRSZ:\n", 1)
+    s = s.replace("      case DT_RELRENT:\n",
+                  "      case DT_RELRENT:\n      case DT_ANDROID_RELRENT:\n", 1)
+    s = s.replace("      case DT_RELRCOUNT:\n",
+                  "      case DT_RELRCOUNT:\n      case DT_ANDROID_RELRCOUNT:\n", 1)
+    write(ldr, s)
+print("linker RELR cases ok")
+
 # 4. drop the 4.0 interface libs from the system VNDK list: the A10 framework
 # no longer builds/links them; they are vendor prebuilts from A11.
 vndk_list = os.path.join(src, "build/make/target/product/gsi/29.txt")
