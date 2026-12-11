@@ -1,0 +1,7 @@
+cc_library_shared {
+    name: "libmali_unwind_shim",
+    vendor: true,
+    srcs: ["unwind_shim.cpp"],
+    cflags: ["-Wall", "-Werror"],
+    version_script: "unwind.map",
+}

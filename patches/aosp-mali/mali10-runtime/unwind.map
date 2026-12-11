@@ -1,0 +1,10 @@
+LIBC_R {
+  global:
+    _Unwind_*;
+};
+
+LIBC_O {
+  global:
+    strtod_l;
+    strtof_l;
+};
