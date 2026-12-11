@@ -36,6 +36,11 @@ for a in lib64 lib; do
     rm -f "$P/vendor/$a/$f"
   done
 done
+# experimental 4.0 allocator service/libs are not part of the final stack
+rm -f "$P/vendor/bin/hw/android.hardware.graphics.allocator@4.0-service" \
+      "$P/vendor/etc/init/android.hardware.graphics.allocator@4.0-service.rc" \
+      "$P/vendor"/lib*/hw/android.hardware.graphics.allocator@4.0-impl* \
+      "$P/vendor"/lib*/android.hardware.graphics.allocator@4.0.so
 rm -f "$P/vendor.img"
 chroot "$R" /bin/bash -lc \
   "cd /src && source build/envsetup.sh && lunch redroid_arm64-userdebug && SKIP_ABI_CHECKS=true m vendorimage -j$JOBS" \
