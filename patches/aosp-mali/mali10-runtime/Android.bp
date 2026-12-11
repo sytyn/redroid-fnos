@@ -3,6 +3,17 @@ cc_library_shared {
     vendor: true,
     srcs: ["unwind_shim.cpp"],
     cflags: ["-Wall", "-Werror"],
-    ldflags: ["-Wl,--no-gc-sections"],
+    ldflags: [
+        "-Wl,--no-gc-sections",
+        "-Wl,--undefined=_Unwind_Resume",
+        "-Wl,--undefined=_Unwind_RaiseException",
+        "-Wl,--undefined=_Unwind_DeleteException",
+        "-Wl,--undefined=_Unwind_GetIP",
+        "-Wl,--undefined=_Unwind_GetIPInfo",
+        "-Wl,--undefined=_Unwind_GetLanguageSpecificData",
+        "-Wl,--undefined=_Unwind_GetRegionStart",
+        "-Wl,--undefined=_Unwind_SetGR",
+        "-Wl,--undefined=_Unwind_SetIP",
+    ],
     version_script: "unwind.map",
 }
