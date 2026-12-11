@@ -1,0 +1,25 @@
+// Android 10 gralloc0/gralloc3 HAL backed by the bifrost gralloc4 stack.
+cc_library_shared {
+    name: "gralloc.bifrost",
+    vendor: true,
+    relative_install_path: "hw",
+    cflags: ["-Wall"],
+    srcs: ["gralloc_bifrost.cpp"],
+    shared_libs: [
+        "android.hardware.graphics.allocator@4.0",
+        "android.hardware.graphics.mapper@4.0",
+        "android.hardware.graphics.common@1.2",
+        "libbase",
+        "libcutils",
+        "libhardware",
+        "libhidlbase",
+        "libhidltransport",
+        "liblog",
+        "libutils",
+        "libdl",
+    ],
+    header_libs: [
+        "libhardware_headers",
+    ],
+    export_include_dirs: ["."],
+}

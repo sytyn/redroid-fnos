@@ -6,6 +6,7 @@ set -o pipefail
 SRC=/path/to/aosp10
 R=/path/to/focal
 JOBS=${JOBS:-32}
+P=$SRC/out/target/product/redroid_arm64
 
 for m in proc sys dev dev/pts; do
   grep -q " $R/$m " /proc/mounts || mount --bind "/$m" "$R/$m"
@@ -21,7 +22,6 @@ chroot "$R" /bin/bash -lc \
   "cd /src && source build/envsetup.sh && lunch redroid_arm64-userdebug && SKIP_ABI_CHECKS=true m -j$JOBS" \
   2>&1 | tee /path/to/build10.log
 
-P=$SRC/out/target/product/redroid_arm64
 mkdir -p /path/to/aosp-images10 /tmp/pm10-s /tmp/pm10-v
 
 # Drop stale unrenamed A11 runtime libs left in the vendor staging by older
@@ -38,8 +38,14 @@ for a in lib64 lib; do
 done
 # experimental 4.0 allocator service/libs are not part of the final stack
 rm -f "$P/vendor/bin/hw/android.hardware.graphics.allocator@4.0-service" \
-      "$P/vendor/etc/init/android.hardware.graphics.allocator@4.0-service.rc" \
-      "$P/vendor"/lib*/hw/android.hardware.graphics.allocator@4.0-impl* \
+      "$P/vendor/etc/init/android.hardware.graphics.allocator@4.0-service.rc"
+# the old A10 passthrough gatekeeper service is replaced by the software one
+rm -f "$P/vendor/bin/hw/android.hardware.gatekeeper@1.0-service" \
+      "$P/vendor/etc/init/android.hardware.gatekeeper@1.0-service.rc"
+# stale A11 interface copies left by older experiments: the gralloc4
+# interfaces must come from the VNDK (/system) so they are not double-loaded
+# in the vendor default namespace and sphal.
+rm -f "$P/vendor"/lib*/android.hardware.graphics.mapper@4.0.so \
       "$P/vendor"/lib*/android.hardware.graphics.allocator@4.0.so
 rm -f "$P/vendor.img"
 chroot "$R" /bin/bash -lc \
