@@ -263,7 +263,8 @@ static int gralloc_free(alloc_device_t* dev,
         private_module_t* m = reinterpret_cast<private_module_t*>(
                 dev->common.module);
         const size_t bufferSize = m->finfo.line_length * m->info.yres;
-        int index = (hnd->base - m->framebuffer->base) / bufferSize;
+        int index = (reinterpret_cast<uintptr_t>(hnd->base) -
+                reinterpret_cast<uintptr_t>(m->framebuffer->base)) / bufferSize;
         m->bufferMask &= ~(1<<index); 
     } else { 
         gralloc_module_t* module = reinterpret_cast<gralloc_module_t*>(

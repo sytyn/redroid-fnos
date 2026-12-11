@@ -9,10 +9,6 @@
 MALI_FILES := \
     lib64/egl/libGLES_mali.so \
     lib/egl/libGLES_mali.so \
-    lib64/hw/android.hardware.graphics.mapper@4.0-impl-bifrost.so \
-    lib/hw/android.hardware.graphics.mapper@4.0-impl-bifrost.so \
-    lib64/hw/android.hardware.graphics.mapper@4.0-impl.so \
-    lib/hw/android.hardware.graphics.mapper@4.0-impl.so \
     lib64/hw/vulkan.rk3588.so \
     lib/hw/vulkan.rk3588.so \
     lib64/libgralloc_priv.so \
@@ -29,7 +25,6 @@ MALI_FILES := \
     lib/android.hardware.graphics.common-V1-ndk_platform.so \
     lib64/android.hardware.common-V1-ndk_platform.so \
     lib/android.hardware.common-V1-ndk_platform.so \
-    lib64/android.hardware.graphics.mapper@4.0.so \
     lib/android.hardware.graphics.mapper@4.0.so
 MALI_RUNTIME := \
     lib64/libc++_a11.so \
@@ -72,7 +67,9 @@ PRODUCT_COPY_FILES += \
     vendor/redroid/mali10/mali10.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/mali10.rc
 
 PRODUCT_PACKAGES += \
-    libmali_unwind_shim
+    libmali_unwind_shim \
+    android.hardware.graphics.mapper@4.0-impl \
+    android.hardware.graphics.mapper@4.0-impl-bifrost
 
 PRODUCT_PROPERTY_OVERRIDES += \
     debug.hwui.use_partial_updates=0 \

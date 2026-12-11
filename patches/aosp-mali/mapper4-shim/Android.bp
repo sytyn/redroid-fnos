@@ -1,0 +1,46 @@
+// Native Android 10 mapper@4.0 passthrough implementation for redroid gralloc
+// handles.  Built with the A10 toolchain and loaded by the g13p0 Mali stack in
+// the sphal namespace; the A10 runtime is available there via /system.
+cc_library_shared {
+    name: "android.hardware.graphics.mapper@4.0-impl",
+    vendor: true,
+    relative_install_path: "hw",
+    cflags: ["-Wall"],
+    srcs: ["mapper4_shim.cpp"],
+    include_dirs: ["vendor/redroid/mali10/mapper4-shim"],
+    shared_libs: [
+        "android.hardware.graphics.mapper@4.0",
+        "android.hardware.graphics.common@1.2",
+        "libbase",
+        "libcutils",
+        "libhardware",
+        "libhidlbase",
+        "liblog",
+        "libutils",
+    ],
+    header_libs: [
+        "libhardware_headers",
+    ],
+}
+
+cc_library_shared {
+    name: "android.hardware.graphics.mapper@4.0-impl-bifrost",
+    vendor: true,
+    relative_install_path: "hw",
+    cflags: ["-Wall"],
+    srcs: ["mapper4_shim.cpp"],
+    include_dirs: ["vendor/redroid/mali10/mapper4-shim"],
+    shared_libs: [
+        "android.hardware.graphics.mapper@4.0",
+        "android.hardware.graphics.common@1.2",
+        "libbase",
+        "libcutils",
+        "libhardware",
+        "libhidlbase",
+        "liblog",
+        "libutils",
+    ],
+    header_libs: [
+        "libhardware_headers",
+    ],
+}

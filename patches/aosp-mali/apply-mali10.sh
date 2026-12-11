@@ -216,24 +216,30 @@ if "DT_ANDROID_RELR:" not in s:
     write(ldr, s)
 print("linker RELR cases ok")
 
-# 4. remove the experimental A10-side gralloc4 backport sources.  The GPU
-# stack uses the unmodified A11 gralloc4 HALs from the vendor overlay.
+# 4. Build the native mapper4 shim against the A10 toolchain.  The A10
+# interface source is copied in; the shim is loaded by the Mali stack through
+# the sphal namespace where the A10 runtime is available.
 import shutil
-for d in ["hardware/interfaces/graphics/mapper/4.0",
-          "hardware/interfaces/graphics/allocator/4.0",
-          "vendor/redroid/mali10/gralloc"]:
-    p = os.path.join(src, d)
-    if os.path.isdir(p):
-        shutil.rmtree(p)
+
+for src_dir, dst_dir in [
+    (os.path.join(here, "graphics10/mapper4"),
+     os.path.join(src, "hardware/interfaces/graphics/mapper/4.0")),
+    (os.path.join(here, "mapper4-shim"),
+     os.path.join(src, "vendor/redroid/mali10/mapper4-shim")),
+]:
+    if os.path.isdir(dst_dir):
+        shutil.rmtree(dst_dir)
+    shutil.copytree(src_dir, dst_dir)
+
 vndk_list = os.path.join(src, "build/make/target/product/gsi/29.txt")
 s = read(vndk_list)
-for line in ("VNDK-SP: android.hardware.graphics.mapper@4.0.so",
-             "VNDK-SP: android.hardware.graphics.allocator@4.0.so",
-             "VNDK-core: android.hardware.graphics.mapper@4.0.so",
-             "VNDK-core: android.hardware.graphics.allocator@4.0.so"):
-    s = s.replace(line + "\n", "")
+s = s.replace("VNDK-SP: android.hardware.graphics.mapper@4.0.so\n", "")
+anchor = "VNDK-SP: android.hardware.graphics.mapper@3.0.so\n"
+if anchor not in s:
+    raise SystemExit("29.txt: mapper@3.0 anchor not found")
+s = s.replace(anchor, anchor + "VNDK-SP: android.hardware.graphics.mapper@4.0.so\n", 1)
 write(vndk_list, s)
-print("A10 4.0 sources removed, VNDK list restored")
+print("mapper4 shim source + VNDK entry ok")
 
 # 6. wiring
 vendor_mk = os.path.join(src, "vendor/redroid/vendor.mk")

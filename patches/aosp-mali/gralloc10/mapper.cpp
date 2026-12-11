@@ -47,7 +47,8 @@ static int gralloc_map(gralloc_module_t const* /*module*/,
             ALOGE("Could not mmap %s", strerror(errno));
             return -errno;
         }
-        hnd->base = uintptr_t(mappedAddress) + hnd->plane_info[0].offset;
+        hnd->base = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(mappedAddress) +
+                hnd->plane_info[0].offset);
         //ALOGD("gralloc_map() succeeded fd=%d, off=%d, size=%d, vaddr=%p",
         //        hnd->share_fd, hnd->plane_info[0].offset, hnd->size, mappedAddress);
     }
@@ -67,7 +68,7 @@ static int gralloc_unmap(gralloc_module_t const* /*module*/,
             ALOGE("Could not unmap %s", strerror(errno));
         }
     }
-    hnd->base = 0;
+    hnd->base = nullptr;
     return 0;
 }
 
