@@ -19,6 +19,8 @@ cp -a "$HERE/mali10.mk" "$HERE/mali10.rc" "$MALI/"
 # private_handle_t, consumed by the native mapper4 shim.
 cp -f "$HERE/gralloc10/gralloc_priv.h" "$SRC/vendor/redroid/gralloc/gralloc_priv.h"
 cp -f "$HERE/gralloc10/gralloc.cpp" "$SRC/vendor/redroid/gralloc/gralloc.cpp"
+cp -f "$HERE/gralloc10/mapper.cpp" "$SRC/vendor/redroid/gralloc/mapper.cpp"
+cp -f "$HERE/gralloc10/framebuffer.cpp" "$SRC/vendor/redroid/gralloc/framebuffer.cpp"
 rm -rf "$MALI/allocator4" "$MALI/runtime"
 cp -a "$HERE/mali10-runtime" "$MALI/runtime"
 

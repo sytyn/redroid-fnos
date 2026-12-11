@@ -24,10 +24,14 @@
 #include <pthread.h>
 #include <errno.h>
 #include <unistd.h>
+#include <sys/mman.h>
 
 #include <cutils/native_handle.h>
 
 #include <linux/fb.h>
+
+#include <array>
+#include <atomic>
 
 /*****************************************************************************/
 
@@ -57,51 +61,84 @@ struct private_module_t {
 
 #ifdef __cplusplus
 struct private_handle_t : public native_handle {
-#else
-struct private_handle_t {
-    struct native_handle nativeHandle;
-#endif
-
     enum {
         PRIV_FLAGS_FRAMEBUFFER = 0x00000001
     };
 
-    // file-descriptors
-    int     fd;
-    // ints
-    int     magic;
-    int     flags;
-    int     size;
-    int     offset;
+    // This layout intentionally matches Arm/Rockchip's bifrost
+    // private_handle_t.  The g13p0 Mali userspace casts the native_handle
+    // directly to its own private_handle_t.
+    int share_fd{-1};
+    int share_attr_fd{-1};
 
-    // Metadata used by the gralloc4 mapper shim (Mali g13p0).
-    int     width;
-    int     height;
-    int     format;
-    int     usage;
-    int     stride;
-    int     layer_count;
+    int magic;
+    int flags;
 
-    // FIXME: the attributes below should be out-of-line
-    uint64_t base __attribute__((aligned(8)));
-    int     pid;
+    int width{};
+    int height{};
+    int req_format{};
+    uint64_t producer_usage{};
+    uint64_t consumer_usage{};
 
-#ifdef __cplusplus
+    int stride{};
+
+    uint64_t alloc_format{};
+
+    struct plane_info_t {
+        uint32_t offset{};
+        uint32_t byte_stride{};
+        uint32_t alloc_width{};
+        uint32_t alloc_height{};
+    };
+    std::array<plane_info_t, 3> plane_info{};
+
+    int size{};
+    int layer_count{};
+
+    union {
+        void* base;
+        uint64_t base_padding;
+    };
+
+    uint64_t backing_store_id{};
+    int backing_store_size{};
+    std::atomic<int> lock_count{};
+    int cpu_write{};
+    int allocating_pid{};
+    int remote_pid{-1};
+
+    union {
+        void* attr_base;
+        uint64_t attr_base_padding;
+    };
+
+    int yuv_info{};
+    uint64_t attr_size{};
+    uint64_t reserved_region_size{};
+    uint64_t imapper_version{};
+
     static inline int sNumInts() {
-        return (((sizeof(private_handle_t) - sizeof(native_handle_t))/sizeof(int)) - sNumFds);
+        return (((sizeof(private_handle_t) - sizeof(native_handle_t)) / sizeof(int)) - sNumFds);
     }
-    static const int sNumFds = 1;
+    static const int sNumFds = 2;
     static const int sMagic = 0x3141592;
 
-    private_handle_t(int fd, int size, int flags) :
-        fd(fd), magic(sMagic), flags(flags), size(size), offset(0),
-        width(0), height(0), format(0), usage(0), stride(0), layer_count(1),
-        base(0), pid(getpid())
-    {
+    private_handle_t(int fd, int attr_fd, int in_size, int in_flags)
+        : magic(sMagic),
+          flags(in_flags),
+          size(in_size),
+          base(nullptr),
+          allocating_pid(getpid()) {
+        share_fd = fd;
+        share_attr_fd = attr_fd;
+        layer_count = 1;
+        backing_store_size = in_size;
+        attr_base = MAP_FAILED;
         version = sizeof(native_handle);
-        numInts = sNumInts();
         numFds = sNumFds;
+        numInts = sNumInts();
     }
+
     ~private_handle_t() {
         magic = 0;
     }
@@ -109,15 +146,33 @@ struct private_handle_t {
     static int validate(const native_handle* h) {
         const private_handle_t* hnd = (const private_handle_t*)h;
         if (!h || h->version != sizeof(native_handle) ||
-                h->numInts != sNumInts() || h->numFds != sNumFds ||
-                hnd->magic != sMagic)
-        {
+                h->numFds != sNumFds || h->numInts != sNumInts() ||
+                hnd->magic != sMagic) {
             ALOGE("invalid gralloc handle (at %p)", h);
             return -EINVAL;
         }
         return 0;
     }
-#endif
 };
+#else
+struct private_handle_t {
+    struct native_handle nativeHandle;
+    int share_fd;
+    int share_attr_fd;
+    int magic;
+    int flags;
+    int width;
+    int height;
+    int req_format;
+    uint64_t producer_usage;
+    uint64_t consumer_usage;
+    int stride;
+    uint64_t alloc_format;
+    int size;
+    int layer_count;
+    uint64_t base;
+    int allocating_pid;
+};
+#endif
 
 #endif /* GRALLOC_PRIV_H_ */

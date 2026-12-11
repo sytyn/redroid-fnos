@@ -149,7 +149,9 @@ static int gralloc_alloc_buffer(alloc_device_t* dev,
     }
 
     if (err == 0) {
-        private_handle_t* hnd = new private_handle_t(fd, size, 0);
+        int attr_fd = ashmem_create_region("gralloc-meta", 4096);
+        private_handle_t* hnd = new private_handle_t(fd, attr_fd, size, 0);
+        hnd->attr_size = 4096;
         gralloc_module_t* module = reinterpret_cast<gralloc_module_t*>(
                 dev->common.module);
         err = mapBuffer(module, hnd);
@@ -219,10 +221,18 @@ static int gralloc_alloc(alloc_device_t* dev,
             const_cast<native_handle_t*>(*pHandle));
     hnd->width = width;
     hnd->height = height;
-    hnd->format = format;
-    hnd->usage = usage;
+    hnd->req_format = format;
+    hnd->producer_usage = static_cast<uint32_t>(usage);
+    hnd->consumer_usage = static_cast<uint32_t>(usage);
     hnd->stride = static_cast<int>(stride);
     hnd->layer_count = 1;
+    hnd->alloc_format = (format == HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED)
+            ? HAL_PIXEL_FORMAT_RGBA_8888 : format;
+    hnd->backing_store_size = hnd->size;
+    hnd->plane_info[0].offset = 0;
+    hnd->plane_info[0].byte_stride = stride * bytesPerPixel;
+    hnd->plane_info[0].alloc_width = width;
+    hnd->plane_info[0].alloc_height = height;
 
     *pStride = stride;
     return 0;
@@ -248,7 +258,8 @@ static int gralloc_free(alloc_device_t* dev,
         terminateBuffer(module, const_cast<private_handle_t*>(hnd));
     }
 
-    close(hnd->fd);
+    close(hnd->share_fd);
+    if (hnd->share_attr_fd >= 0) close(hnd->share_attr_fd);
     delete hnd;
     return 0;
 }

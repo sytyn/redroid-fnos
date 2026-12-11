@@ -249,7 +249,7 @@ class RedroidMapper : public IMapper {
             _hidl_cb(Error::NONE, it->second.first);
             return {};
         }
-        void* addr = mmap(nullptr, hnd->size, PROT_READ | PROT_WRITE, MAP_SHARED, hnd->fd, 0);
+        void* addr = mmap(nullptr, hnd->size, PROT_READ | PROT_WRITE, MAP_SHARED, hnd->share_fd, 0);
         if (addr == MAP_FAILED) {
             _hidl_cb(Error::BAD_BUFFER, nullptr);
             return {};
@@ -300,8 +300,9 @@ class RedroidMapper : public IMapper {
             return {};
         }
         std::vector<uint8_t> out;
-        encodeMetadataFromFields(hnd->width, hnd->height, hnd->format, hnd->usage, hnd->stride,
-                                 hnd->size, metadataType.value, out);
+        encodeMetadataFromFields(hnd->width, hnd->height, hnd->req_format,
+                                 static_cast<int>(hnd->producer_usage | hnd->consumer_usage),
+                                 hnd->stride, hnd->size, metadataType.value, out);
         if (out.empty()) {
             _hidl_cb(Error::UNSUPPORTED, {});
         } else {
