@@ -33,6 +33,7 @@ constexpr const char* kStdMetadataName =
         "android.hardware.graphics.common.StandardMetadataType";
 constexpr const char* kComponentName =
         "android.hardware.graphics.common.PlaneLayoutComponentType";
+constexpr const char* kArmMetadataName = "arm.graphics.ArmMetadataType";
 
 enum StdType : int64_t {
     BUFFER_ID = 1,
@@ -72,6 +73,30 @@ void putMetaType(std::vector<uint8_t>& out, const char* name, int64_t value) {
 bool handleValid(const void* buffer) {
     const private_handle_t* hnd = static_cast<const private_handle_t*>(buffer);
     return hnd != nullptr && private_handle_t::validate(hnd) == 0;
+}
+
+constexpr uint32_t fourcc(char a, char b, char c, char d) {
+    return static_cast<uint32_t>(a) | (static_cast<uint32_t>(b) << 8) |
+           (static_cast<uint32_t>(c) << 16) | (static_cast<uint32_t>(d) << 24);
+}
+
+uint32_t drmFourcc(int format) {
+    switch (format) {
+        case HAL_PIXEL_FORMAT_RGBA_8888:
+            return fourcc('A', 'B', '2', '4');  // DRM_FORMAT_ABGR8888
+        case HAL_PIXEL_FORMAT_RGBX_8888:
+            return fourcc('X', 'B', '2', '4');  // DRM_FORMAT_XBGR8888
+        case HAL_PIXEL_FORMAT_BGRA_8888:
+            return fourcc('A', 'R', '2', '4');  // DRM_FORMAT_ARGB8888
+        case HAL_PIXEL_FORMAT_RGB_565:
+            return fourcc('R', 'G', '1', '6');  // DRM_FORMAT_RGB565
+        case HAL_PIXEL_FORMAT_RGB_888:
+            return fourcc('B', 'G', 'R', '8');  // DRM_FORMAT_BGR888
+        case HAL_PIXEL_FORMAT_RGBA_FP16:
+            return fourcc('A', 'B', '4', 'H');  // DRM_FORMAT_ABGR16161616F
+        default:
+            return fourcc('A', 'B', '2', '4');
+    }
 }
 
 uint32_t bytesPerPixel(int format) {
@@ -119,7 +144,7 @@ void encodeMetadataFromFields(int width, int height, int format, int usage, int 
             break;
         case PIXEL_FORMAT_FOURCC:
             putMetaType(out, kStdMetadataName, type);
-            put32(out, 0);
+            put32(out, drmFourcc(format));
             break;
         case PIXEL_FORMAT_MODIFIER:
             putMetaType(out, kStdMetadataName, type);
@@ -140,14 +165,32 @@ void encodeMetadataFromFields(int width, int height, int format, int usage, int 
         case PLANE_LAYOUTS: {
             putMetaType(out, kStdMetadataName, type);
             put64(out, 1);  // number of planes
-            put64(out, 1);  // number of components in plane 0
-            putMetaType(out, kComponentName, 1 /* R */);
-            put64(out, 0);   // component offsetInBits
-            put64(out, 32);  // component sizeInBits
+            const int bits = static_cast<int>(bytesPerPixel(format)) * 8;
+            if (bits == 32) {
+                put64(out, 4);  // components: B, G, R, A
+                putMetaType(out, kComponentName, 4 /* B */);
+                put64(out, 0);
+                put64(out, 8);
+                putMetaType(out, kComponentName, 2 /* G */);
+                put64(out, 8);
+                put64(out, 8);
+                putMetaType(out, kComponentName, 1 /* R */);
+                put64(out, 16);
+                put64(out, 8);
+                putMetaType(out, kComponentName, 8 /* A */);
+                put64(out, 24);
+                put64(out, 8);
+            } else {
+                put64(out, 1);  // one packed component
+                putMetaType(out, kComponentName, 1 /* R */);
+                put64(out, 0);
+                put64(out, static_cast<uint64_t>(bits));
+            }
             put64(out, 0);   // plane offsetInBytes
-            put64(out, 32);  // sampleIncrementInBits
+            put64(out, static_cast<uint64_t>(bits));  // sampleIncrementInBits
             put64(out, static_cast<uint64_t>(stride) * bytesPerPixel(format));
             put64(out, static_cast<uint64_t>(width));
+            put64(out, static_cast<uint64_t>(height));
             put64(out, static_cast<uint64_t>(size));
             put64(out, 1);  // horizontalSubsampling
             put64(out, 1);  // verticalSubsampling
@@ -319,6 +362,14 @@ class RedroidMapper : public IMapper {
             return {};
         }
         const private_handle_t* hnd = static_cast<const private_handle_t*>(buffer);
+        if (std::string(metadataType.name.c_str()) == kArmMetadataName &&
+            metadataType.value == 1 /* PLANE_FDS */) {
+            std::vector<uint8_t> fds;
+            put64(fds, 1);
+            put64(fds, static_cast<uint64_t>(static_cast<uint32_t>(hnd->share_fd)));
+            _hidl_cb(Error::NONE, hidl_vec<uint8_t>(fds));
+            return {};
+        }
         if (std::string(metadataType.name.c_str()) != kStdMetadataName) {
             _hidl_cb(Error::UNSUPPORTED, {});
             return {};
