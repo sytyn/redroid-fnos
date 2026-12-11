@@ -1,6 +1,7 @@
 LIBC_R {
   global:
     _Unwind_*;
+    __gnu_unwind_frame;
 };
 
 LIBC_O {

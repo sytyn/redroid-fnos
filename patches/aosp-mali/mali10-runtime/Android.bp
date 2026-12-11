@@ -17,6 +17,7 @@ cc_library_shared {
         "-Wl,--undefined=_Unwind_SetIP",
         "-Wl,--undefined=_Unwind_VRS_Get",
         "-Wl,--undefined=_Unwind_VRS_Set",
+        "-Wl,--undefined=__gnu_unwind_frame",
     ],
     version_script: "unwind.map",
 }

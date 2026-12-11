@@ -53,6 +53,11 @@ int _Unwind_VRS_Set(void*, int, uint32_t, int, void*) {
     return 1;
 }
 
+// ARM EHABI frame unwinder referenced by the 32-bit libc++.
+int __gnu_unwind_frame(void*, void*) {
+    return 9;  // _URC_FAILURE
+}
+
 double strtod_l(const char* nptr, char** endptr, locale_t) {
     return strtod(nptr, endptr);
 }
