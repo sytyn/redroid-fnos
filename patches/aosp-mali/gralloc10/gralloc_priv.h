@@ -62,7 +62,9 @@ struct private_module_t {
 #ifdef __cplusplus
 struct private_handle_t : public native_handle {
     enum {
-        PRIV_FLAGS_FRAMEBUFFER = 0x00000001
+        PRIV_FLAGS_FRAMEBUFFER = 0x00000001,
+        PRIV_FLAGS_USES_ION_DMA_HEAP = 1 << 3,
+        PRIV_FLAGS_USES_DBH = 1 << 6
     };
 
     // This layout intentionally matches Arm/Rockchip's bifrost

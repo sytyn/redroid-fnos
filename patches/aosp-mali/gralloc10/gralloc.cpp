@@ -161,8 +161,10 @@ static int gralloc_alloc_buffer(alloc_device_t* dev,
                 munmap(attr, 4096);
             }
         }
-        private_handle_t* hnd = new private_handle_t(fd, attr_fd, size, 0);
+        private_handle_t* hnd = new private_handle_t(
+                fd, attr_fd, size, private_handle_t::PRIV_FLAGS_USES_DBH);
         hnd->attr_size = 4096;
+        hnd->imapper_version = 400;
         gralloc_module_t* module = reinterpret_cast<gralloc_module_t*>(
                 dev->common.module);
         err = mapBuffer(module, hnd);

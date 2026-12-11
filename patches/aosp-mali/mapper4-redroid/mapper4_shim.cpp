@@ -208,6 +208,13 @@ class RedroidMapper : public IMapper {
                     hnd->attr_base = attr;
                 }
             }
+            if (hnd->share_fd >= 0 && hnd->size > 0) {
+                void* base = mmap(nullptr, hnd->size, PROT_READ | PROT_WRITE,
+                                  MAP_SHARED, hnd->share_fd, 0);
+                if (base != MAP_FAILED) {
+                    hnd->base = base;
+                }
+            }
             _hidl_cb(Error::NONE, clone);
         }
         return {};
@@ -221,6 +228,10 @@ class RedroidMapper : public IMapper {
         if (hnd->attr_base != MAP_FAILED && hnd->attr_size > 0) {
             munmap(hnd->attr_base, hnd->attr_size);
             hnd->attr_base = MAP_FAILED;
+        }
+        if (hnd->base != nullptr && hnd->base != MAP_FAILED && hnd->size > 0) {
+            munmap(hnd->base, hnd->size);
+            hnd->base = nullptr;
         }
         native_handle_t* h = reinterpret_cast<native_handle_t*>(buffer);
         native_handle_close(h);
