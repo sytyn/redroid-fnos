@@ -20,26 +20,26 @@ _Unwind_Reason_Code _Unwind_RaiseException(struct _Unwind_Exception*) {
 
 void _Unwind_DeleteException(struct _Unwind_Exception*) {}
 
-_Unwind_Ptr _Unwind_GetIP(struct _Unwind_Context*) {
+uintptr_t _Unwind_GetIP(struct _Unwind_Context*) {
     return 0;
 }
 
-_Unwind_Ptr _Unwind_GetIPInfo(struct _Unwind_Context*, int* ip_before_insn) {
+uintptr_t _Unwind_GetIPInfo(struct _Unwind_Context*, int* ip_before_insn) {
     if (ip_before_insn) *ip_before_insn = 0;
     return 0;
 }
 
-_Unwind_Ptr _Unwind_GetLanguageSpecificData(struct _Unwind_Context*) {
+uintptr_t _Unwind_GetLanguageSpecificData(struct _Unwind_Context*) {
     return 0;
 }
 
-_Unwind_Ptr _Unwind_GetRegionStart(struct _Unwind_Context*) {
+uintptr_t _Unwind_GetRegionStart(struct _Unwind_Context*) {
     return 0;
 }
 
-void _Unwind_SetGR(struct _Unwind_Context*, int, _Unwind_Word) {}
+void _Unwind_SetGR(struct _Unwind_Context*, int, uintptr_t) {}
 
-void _Unwind_SetIP(struct _Unwind_Context*, _Unwind_Ptr) {}
+void _Unwind_SetIP(struct _Unwind_Context*, uintptr_t) {}
 
 double strtod_l(const char* nptr, char** endptr, locale_t) {
     return strtod(nptr, endptr);
