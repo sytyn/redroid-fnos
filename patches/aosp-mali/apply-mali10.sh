@@ -209,7 +209,7 @@ if "DT_ANDROID_RELR:" not in s:
     s = s.replace("      case DT_RELRENT:\n",
                   "      case DT_RELRENT:\n      case DT_ANDROID_RELRENT:\n", 1)
     s = s.replace("      case DT_RELRCOUNT:\n",
-                  "      case DT_RELRCOUNT:\n      case DT_ANDROID_RELRCOUNT:\n", 1)
+                  "      case DT_RELRCOUNT:\n", 1)
     write(ldr, s)
 print("linker RELR cases ok")
 
