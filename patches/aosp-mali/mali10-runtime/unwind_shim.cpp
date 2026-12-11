@@ -44,6 +44,15 @@ void _Unwind_SetGR(struct _Unwind_Context*, int, uintptr_t) {}
 
 void _Unwind_SetIP(struct _Unwind_Context*, uintptr_t) {}
 
+// ARM EHABI virtual-register API used by the 32-bit libc++.
+int _Unwind_VRS_Get(void*, int, uint32_t, int, void*) {
+    return 1;  // _URC_VRS_STOP
+}
+
+int _Unwind_VRS_Set(void*, int, uint32_t, int, void*) {
+    return 1;
+}
+
 double strtod_l(const char* nptr, char** endptr, locale_t) {
     return strtod(nptr, endptr);
 }

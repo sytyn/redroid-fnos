@@ -15,6 +15,8 @@ cc_library_shared {
         "-Wl,--undefined=_Unwind_GetRegionStart",
         "-Wl,--undefined=_Unwind_SetGR",
         "-Wl,--undefined=_Unwind_SetIP",
+        "-Wl,--undefined=_Unwind_VRS_Get",
+        "-Wl,--undefined=_Unwind_VRS_Set",
     ],
     version_script: "unwind.map",
 }
