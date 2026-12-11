@@ -23,6 +23,24 @@ chroot "$R" /bin/bash -lc \
 
 P=$SRC/out/target/product/redroid_arm64
 mkdir -p /path/to/aosp-images10 /tmp/pm10-s /tmp/pm10-v
+
+# The A11 vendor runtime shares SONAMEs with AOSP modules that already have
+# vendor install rules; copy it into the vendor staging after the main build
+# and regenerate vendor.img.
+for a in lib64 lib; do
+  for f in libc++.so libbase.so libhidlbase.so libutils.so libcutils.so \
+           libvndksupport.so libprocessgroup.so libcgrouprc.so \
+           libdl_android.so libbinder.so libbinderthreadstate.so \
+           libbinder_ndk.so libandroid_runtime_lazy.so; do
+    src="$SRC/vendor/redroid/mali10/$a/$f"
+    [ -f "$src" ] && cp -f "$src" "$P/vendor/$a/$f"
+  done
+done
+rm -f "$P/vendor.img"
+chroot "$R" /bin/bash -lc \
+  "cd /src && source build/envsetup.sh && lunch redroid_arm64-userdebug && SKIP_ABI_CHECKS=true m vendorimage -j$JOBS" \
+  2>&1 | tee -a /path/to/build10.log
+
 umount /tmp/pm10-s 2>/dev/null || true
 umount /tmp/pm10-v 2>/dev/null || true
 mount -o ro,loop "$P/system.img" /tmp/pm10-s

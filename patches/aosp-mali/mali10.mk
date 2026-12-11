@@ -29,34 +29,7 @@ MALI_FILES := \
     lib64/android.hardware.common-V1-ndk_platform.so \
     lib/android.hardware.common-V1-ndk_platform.so \
     lib64/android.hardware.graphics.mapper@4.0.so \
-    lib/android.hardware.graphics.mapper@4.0.so \
-    lib64/libc++.so \
-    lib/libc++.so \
-    lib64/libbase.so \
-    lib/libbase.so \
-    lib64/libhidlbase.so \
-    lib/libhidlbase.so \
-    lib64/libutils.so \
-    lib/libutils.so \
-    lib64/libcutils.so \
-    lib/libcutils.so \
-    lib64/libvndksupport.so \
-    lib/libvndksupport.so \
-    lib64/libprocessgroup.so \
-    lib/libprocessgroup.so \
-    lib64/libcgrouprc.so \
-    lib/libcgrouprc.so \
-    lib64/libdl_android.so \
-    lib/libdl_android.so \
-    lib64/libbinder.so \
-    lib/libbinder.so \
-    lib64/libbinderthreadstate.so \
-    lib/libbinderthreadstate.so \
-    lib64/libbinder_ndk.so \
-    lib/libbinder_ndk.so \
-    lib64/libandroid_runtime_lazy.so \
-    lib/libandroid_runtime_lazy.so
-
+    lib/android.hardware.graphics.mapper@4.0.so
 MALI_DEPS := \
     arm.graphics-V3-ndk_platform.so
 
