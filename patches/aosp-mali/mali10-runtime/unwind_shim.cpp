@@ -1,12 +1,15 @@
 // Minimal libc ABI shim for the Android 11 g13p0 Mali userspace on Android 10.
-// The A11 libGLES_mali/libc++ reference _Unwind_*@LIBC_R and strtod_l@LIBC_O,
-// which Android 10's bionic does not export.  The Mali driver is C and does
-// not throw exceptions in normal operation; these stubs satisfy the dynamic
-// linker (and abort if unwinding is actually attempted).
+// A11's libGLES_mali/libc++ reference _Unwind_*@LIBC_R and strtod_l@LIBC_O,
+// which Android 10's bionic does not export.  Do not include <unwind.h> here:
+// the bionic header already provides inline/typed definitions that conflict
+// with the flat C symbols we need to export.  The Mali driver is C and does
+// not throw exceptions in normal operation; abort if unwinding is attempted.
 #include <locale.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <unwind.h>
+
+struct _Unwind_Exception;
+struct _Unwind_Context;
 
 extern "C" {
 
@@ -14,7 +17,7 @@ void _Unwind_Resume(struct _Unwind_Exception*) {
     abort();
 }
 
-_Unwind_Reason_Code _Unwind_RaiseException(struct _Unwind_Exception*) {
+int _Unwind_RaiseException(struct _Unwind_Exception*) {
     abort();
 }
 
