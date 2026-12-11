@@ -191,7 +191,8 @@ if "DT_ANDROID_RELR" not in s:
 #define DT_ANDROID_RELR 0x6fffe000
 #define DT_ANDROID_RELRSZ 0x6fffe001
 #define DT_ANDROID_RELRENT 0x6fffe003
-#define DT_ANDROID_RELRCOUNT 0x6fffe005"""
+#define DT_ANDROID_RELRCOUNT 0x6fffe005
+#define DT_RELRCOUNT 0x6fffe005"""
     if old not in s:
         raise SystemExit("bionic elf.h: RELR marker not found")
     s = s.replace(old, new, 1)
