@@ -53,4 +53,17 @@ float strtof_l(const char* nptr, char** endptr, locale_t) {
     return strtof(nptr, endptr);
 }
 
+// Keep the weak _Unwind_* definitions from being garbage-collected.
+__attribute__((used)) static void (*const kUnwindKeepAlive[])() = {
+    reinterpret_cast<void (*)()>(&_Unwind_Resume),
+    reinterpret_cast<void (*)()>(&_Unwind_RaiseException),
+    reinterpret_cast<void (*)()>(&_Unwind_DeleteException),
+    reinterpret_cast<void (*)()>(&_Unwind_GetIP),
+    reinterpret_cast<void (*)()>(&_Unwind_GetIPInfo),
+    reinterpret_cast<void (*)()>(&_Unwind_GetLanguageSpecificData),
+    reinterpret_cast<void (*)()>(&_Unwind_GetRegionStart),
+    reinterpret_cast<void (*)()>(&_Unwind_SetGR),
+    reinterpret_cast<void (*)()>(&_Unwind_SetIP),
+};
+
 }  // extern "C"

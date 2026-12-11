@@ -3,5 +3,6 @@ cc_library_shared {
     vendor: true,
     srcs: ["unwind_shim.cpp"],
     cflags: ["-Wall", "-Werror"],
+    ldflags: ["-Wl,--no-gc-sections"],
     version_script: "unwind.map",
 }
