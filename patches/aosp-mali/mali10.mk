@@ -9,16 +9,10 @@
 MALI_FILES := \
     lib64/egl/libGLES_mali.so \
     lib/egl/libGLES_mali.so \
-    lib64/hw/gralloc.bifrost.so \
-    lib/hw/gralloc.bifrost.so \
     lib64/hw/android.hardware.graphics.mapper@4.0-impl-bifrost.so \
     lib/hw/android.hardware.graphics.mapper@4.0-impl-bifrost.so \
     lib64/hw/android.hardware.graphics.mapper@4.0-impl.so \
     lib/hw/android.hardware.graphics.mapper@4.0-impl.so \
-    lib64/hw/android.hardware.graphics.allocator@4.0-impl-bifrost.so \
-    lib/hw/android.hardware.graphics.allocator@4.0-impl-bifrost.so \
-    lib64/hw/android.hardware.graphics.allocator@4.0-impl.so \
-    lib/hw/android.hardware.graphics.allocator@4.0-impl.so \
     lib64/hw/vulkan.rk3588.so \
     lib/hw/vulkan.rk3588.so \
     lib64/libgralloc_priv.so \
@@ -35,39 +29,37 @@ MALI_FILES := \
     lib/android.hardware.graphics.common-V1-ndk_platform.so \
     lib64/android.hardware.common-V1-ndk_platform.so \
     lib/android.hardware.common-V1-ndk_platform.so \
-    lib64/android.hardware.graphics.allocator@4.0.so \
-    lib/android.hardware.graphics.allocator@4.0.so \
     lib64/android.hardware.graphics.mapper@4.0.so \
     lib/android.hardware.graphics.mapper@4.0.so
 MALI_RUNTIME := \
-    lib64/a11/libc++.so \
-    lib/a11/libc++.so \
-    lib64/a11/libbase.so \
-    lib/a11/libbase.so \
-    lib64/a11/libhidlbase.so \
-    lib/a11/libhidlbase.so \
-    lib64/a11/libutils.so \
-    lib/a11/libutils.so \
-    lib64/a11/libcutils.so \
-    lib/a11/libcutils.so \
-    lib64/a11/libvndksupport.so \
-    lib/a11/libvndksupport.so \
-    lib64/a11/libprocessgroup.so \
-    lib/a11/libprocessgroup.so \
-    lib64/a11/libcgrouprc.so \
-    lib/a11/libcgrouprc.so \
-    lib64/a11/libdl_android.so \
-    lib/a11/libdl_android.so \
-    lib64/a11/libbinder.so \
-    lib/a11/libbinder.so \
-    lib64/a11/libbinderthreadstate.so \
-    lib/a11/libbinderthreadstate.so \
-    lib64/a11/libbinder_ndk.so \
-    lib/a11/libbinder_ndk.so \
-    lib64/a11/libandroid_runtime_lazy.so \
-    lib/a11/libandroid_runtime_lazy.so \
-    lib64/a11/liblog.so \
-    lib/a11/liblog.so
+    lib64/libc++_a11.so \
+    lib/libc++_a11.so \
+    lib64/libbase_a11.so \
+    lib/libbase_a11.so \
+    lib64/libhidlbase_a11.so \
+    lib/libhidlbase_a11.so \
+    lib64/libutils_a11.so \
+    lib/libutils_a11.so \
+    lib64/libcutils_a11.so \
+    lib/libcutils_a11.so \
+    lib64/libvndksupport_a11.so \
+    lib/libvndksupport_a11.so \
+    lib64/libprocessgroup_a11.so \
+    lib/libprocessgroup_a11.so \
+    lib64/libcgrouprc_a11.so \
+    lib/libcgrouprc_a11.so \
+    lib64/libdl_android_a11.so \
+    lib/libdl_android_a11.so \
+    lib64/libbinder_a11.so \
+    lib/libbinder_a11.so \
+    lib64/libbinderthreadstate_a11.so \
+    lib/libbinderthreadstate_a11.so \
+    lib64/libbinder_ndk_a11.so \
+    lib/libbinder_ndk_a11.so \
+    lib64/libandroid_runtime_lazy_a11.so \
+    lib/libandroid_runtime_lazy_a11.so \
+    lib64/liblog_a11.so \
+    lib/liblog_a11.so
 
 MALI_DEPS := \
     arm.graphics-V3-ndk_platform.so

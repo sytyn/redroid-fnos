@@ -8,6 +8,12 @@ R=/path/to/focal
 JOBS=${JOBS:-32}
 P=$SRC/out/target/product/redroid_arm64
 
+# Drop stale graphics HALs from earlier experiments so the prebuilt mapper4
+# shim (and only it) is installed by mali10.mk.
+rm -f "$P"/vendor/lib*/hw/gralloc.bifrost.so \
+      "$P"/vendor/lib*/hw/android.hardware.graphics.mapper@4.0-impl*.so \
+      "$P"/vendor/lib*/hw/android.hardware.graphics.allocator@4.0-impl*.so
+
 for m in proc sys dev dev/pts; do
   grep -q " $R/$m " /proc/mounts || mount --bind "/$m" "$R/$m"
 done

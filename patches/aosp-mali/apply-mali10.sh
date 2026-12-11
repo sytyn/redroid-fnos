@@ -14,33 +14,85 @@ MALI=$SRC/vendor/redroid/mali10
 mkdir -p "$MALI"
 cp -a "$OVERLAY"/. "$MALI"/
 cp -a "$HERE/mali10.mk" "$HERE/mali10.rc" "$MALI/"
+
+# Redroid gralloc: dma-buf allocation + width/height/format/usage/stride in
+# private_handle_t, consumed by the native mapper4 shim.
+cp -f "$HERE/gralloc10/gralloc_priv.h" "$SRC/vendor/redroid/gralloc/gralloc_priv.h"
+cp -f "$HERE/gralloc10/gralloc.cpp" "$SRC/vendor/redroid/gralloc/gralloc.cpp"
 rm -rf "$MALI/allocator4" "$MALI/runtime"
 cp -a "$HERE/mali10-runtime" "$MALI/runtime"
 
 # The A11 libc++ needs _Unwind_*@LIBC_R / strtod_l@LIBC_O, which A10 bionic
-# does not export.  Put the whole A11 runtime in /vendor/lib[64]/a11 under its
-# original sonames and let only the sphal namespace search that directory.
-# This avoids patchelf NEEDED rewrites (which can move .dynstr outside the
-# mapped segments and crash the A10 linker).
+# does not export.  Rename the A11 runtime with an _a11 suffix and rewrite its
+# dependents so A10 vendor services keep using the A10 runtime while the GPU
+# stack and the native mapper4 shim use the A11 one.
 if ! command -v patchelf >/dev/null 2>&1; then
     echo "patchelf is required for the Mali runtime" >&2
     exit 1
 fi
-for a in lib64 lib; do
-    mkdir -p "$MALI/$a/a11"
-    for f in libc++.so libbase.so libhidlbase.so libutils.so libcutils.so \
-             libvndksupport.so libprocessgroup.so libcgrouprc.so \
-             libdl_android.so libbinder.so libbinderthreadstate.so \
-             libbinder_ndk.so libandroid_runtime_lazy.so liblog.so; do
-        if [ -f "$MALI/$a/$f" ]; then
-            cp -f "$MALI/$a/$f" "$MALI/$a/a11/$f"
-        fi
-    done
-    if [ -f "$MALI/$a/a11/libc++.so" ]; then
-        patchelf --add-needed libmali_unwind_shim.so "$MALI/$a/a11/libc++.so" 2>/dev/null || true
-    fi
-done
-echo "A11 runtime staged in /vendor/lib[64]/a11"
+python3 - "$MALI" <<'PY'
+import os
+import subprocess
+import sys
+
+mali = sys.argv[1]
+
+rename = {
+    "libc++.so": "libc++_a11.so",
+    "libbase.so": "libbase_a11.so",
+    "libhidlbase.so": "libhidlbase_a11.so",
+    "libutils.so": "libutils_a11.so",
+    "libcutils.so": "libcutils_a11.so",
+    "libvndksupport.so": "libvndksupport_a11.so",
+    "libprocessgroup.so": "libprocessgroup_a11.so",
+    "libcgrouprc.so": "libcgrouprc_a11.so",
+    "libdl_android.so": "libdl_android_a11.so",
+    "libbinder.so": "libbinder_a11.so",
+    "libbinderthreadstate.so": "libbinderthreadstate_a11.so",
+    "libbinder_ndk.so": "libbinder_ndk_a11.so",
+    "libandroid_runtime_lazy.so": "libandroid_runtime_lazy_a11.so",
+    "liblog.so": "liblog_a11.so",
+}
+
+runtime = list(rename.keys())
+gpu = [
+    "egl/libGLES_mali.so",
+    "hw/android.hardware.graphics.mapper@4.0-impl-bifrost.so",
+    "hw/android.hardware.graphics.mapper@4.0-impl.so",
+    "android.hardware.graphics.mapper@4.0.so",
+    "libgralloctypes.so",
+    "android.hardware.graphics.common-V1-ndk_platform.so",
+    "android.hardware.common-V1-ndk_platform.so",
+    "libdmabufheap.so",
+    "arm.graphics-V3-ndk_platform.so",
+]
+
+
+def run(args):
+    subprocess.run(args, check=False, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+
+
+for a in ("lib64", "lib"):
+    d = os.path.join(mali, a)
+    for rel in gpu + runtime:
+        p = os.path.join(d, rel)
+        if not os.path.isfile(p):
+            continue
+        for old, new in rename.items():
+            run(["patchelf", "--replace-needed", old, new, p])
+    for old, new in rename.items():
+        p = os.path.join(d, old)
+        if not os.path.isfile(p):
+            continue
+        run(["patchelf", "--set-soname", new, p])
+        os.replace(p, os.path.join(d, new))
+for a in ("lib64", "lib"):
+    p = os.path.join(mali, a, "libc++_a11.so")
+    if os.path.isfile(p):
+        run(["patchelf", "--add-needed", "libmali_unwind_shim.so", p])
+print("A11 runtime renamed to *_a11")
+PY
 
 # 2. AHardwareBuffer_getId backport (the A11 GPU stack needs it)
 python3 - "$SRC" "$HERE" <<'PY'
@@ -109,11 +161,6 @@ print("AHardwareBuffer_getId export ok")
 # 3. sphal namespace must be able to load A10's libnativewindow/libui
 ld = os.path.join(src, "system/core/rootdir/etc/ld.config.txt")
 s = read(ld)
-if "namespace.sphal.search.paths += /vendor/${LIB}/a11\n" not in s:
-    s = s.replace(
-        "namespace.sphal.search.paths += /vendor/${LIB}/hw\n",
-        "namespace.sphal.search.paths += /vendor/${LIB}/a11\n"
-        "namespace.sphal.search.paths += /vendor/${LIB}/hw\n", 1)
 if "namespace.sphal.search.paths += /system/${LIB}\n" not in s:
     s = s.replace(
         "namespace.sphal.search.paths += /vendor/${LIB}/hw\n",
@@ -216,15 +263,16 @@ if "ro.hardware.egl=mali" not in s:
     write(prop, s)
 print("redroid.mk props ok")
 
-# Use the bifrost gralloc0 bridge so framework buffers carry gralloc4 metadata.
+# A10 framework keeps using redroid gralloc3; the A11 Mali driver reads the
+# extended handle metadata through the native mapper4 shim.
 s = read(prop)
-if "ro.hardware.gralloc=bifrost" not in s:
-    if "ro.hardware.gralloc=redroid" in s:
-        s = s.replace("ro.hardware.gralloc=redroid", "ro.hardware.gralloc=bifrost")
+if "ro.hardware.gralloc=redroid" not in s:
+    if "ro.hardware.gralloc=bifrost" in s:
+        s = s.replace("ro.hardware.gralloc=bifrost", "ro.hardware.gralloc=redroid")
     elif "ro.hardware.gralloc" not in s:
-        s += "\nPRODUCT_PROPERTY_OVERRIDES += ro.hardware.gralloc=bifrost\n"
+        s += "\nPRODUCT_PROPERTY_OVERRIDES += ro.hardware.gralloc=redroid\n"
     write(prop, s)
-print("redroid.mk gralloc=bifrost ok")
+print("redroid.mk gralloc=redroid ok")
 
 # 7. software gatekeeper HIDL service
 # A10's default gatekeeper@1.0-service is a passthrough that expects a legacy

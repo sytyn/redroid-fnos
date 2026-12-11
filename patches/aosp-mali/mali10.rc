@@ -5,6 +5,11 @@ on early-init
     symlink /vendor/lib64/libdrm.so.2 /vendor/lib64/libdrm.so
     symlink /vendor/lib/libdrm.so.2 /vendor/lib/libdrm.so
     chmod 0666 /dev/mali0
+    # libEGL loads libGLESv1_CM_<driver>.so / libGLESv2_<driver>.so.
+    symlink /vendor/lib64/egl/libGLES_mali.so /vendor/lib64/egl/libGLESv1_CM_mali.so
+    symlink /vendor/lib64/egl/libGLES_mali.so /vendor/lib64/egl/libGLESv2_mali.so
+    symlink /vendor/lib/egl/libGLES_mali.so /vendor/lib/egl/libGLESv1_CM_mali.so
+    symlink /vendor/lib/egl/libGLES_mali.so /vendor/lib/egl/libGLESv2_mali.so
 
 # redroid.common.rc also runs `chmod 0444 /dev/dma_heap/system` on early-init
 # and is parsed after this file, so re-apply the write permissions later.

@@ -1,0 +1,25 @@
+// Native mapper@4.0 passthrough implementation for Android 10 redroid gralloc
+// handles.  Built with the A11 runtime and shipped into the A10 vendor image,
+// so the A11 Mali stack and this shim share the same libc++/libhidlbase.
+cc_library_shared {
+    name: "mapper4.redroid",
+    vendor: true,
+    relative_install_path: "hw",
+    cflags: ["-Wall"],
+    srcs: ["mapper4_shim.cpp"],
+    include_dirs: ["vendor/redroid/mali11/mapper4-redroid"],
+    shared_libs: [
+        "android.hardware.graphics.mapper@4.0",
+        "android.hardware.graphics.common@1.2",
+        "libbase",
+        "libcutils",
+        "libhardware",
+        "libhidlbase",
+        "liblog",
+        "libutils",
+    ],
+    header_libs: [
+        "libhardware_headers",
+    ],
+}
+
