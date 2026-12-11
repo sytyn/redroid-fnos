@@ -9,10 +9,17 @@ log() { echo "wificond-preload: $*" >> /dev/kmsg; }
 
 [ "$(getprop ro.boot.redroid_fake_wifi)" = "1" ] || { log "prop-off"; exit 0; }
 mkdir -p /data/misc/wifi
-if [ ! -f /data/misc/wifi/wificond_shim.so ]; then
-  cp /vendor/lib64/libwificond_nl80211shim.so /data/misc/wifi/wificond_shim.so 2>/dev/null
-  chmod 644 /data/misc/wifi/wificond_shim.so 2>/dev/null
-fi
+# /data may still be settling on the first boot; retry instead of exiting.
+i=0
+while [ $i -lt 30 ]; do
+  if [ ! -f /data/misc/wifi/wificond_shim.so ]; then
+    cp /vendor/lib64/libwificond_nl80211shim.so /data/misc/wifi/wificond_shim.so 2>/dev/null
+    chmod 644 /data/misc/wifi/wificond_shim.so 2>/dev/null
+  fi
+  [ -f /data/misc/wifi/wificond_shim.so ] && break
+  i=$((i + 1))
+  sleep 2
+done
 [ -f /data/misc/wifi/wificond_shim.so ] || { log "no-shim"; exit 0; }
 
 launch() {
@@ -40,9 +47,6 @@ while :; do
     launch
     continue
   fi
-  # shim exists: only clear plain instances once, quietly (init may re-spawn;
-  # a leftover plain wificond is harmless for service lookup after the shim
-  # took the HIDL name, and the next no-shim cycle cleans it anyway)
   if [ "$other_pids" != "0" ]; then
     log "clearing plain instances"
     stop wificond

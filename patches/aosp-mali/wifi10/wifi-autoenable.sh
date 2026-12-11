@@ -1,27 +1,29 @@
 #!/system/bin/sh
 # redroid fake-wifi: turn Wi-Fi on after boot when the fake stack is enabled.
-# The framework may persist Wi-Fi as off after the first boot; this makes a
-# fresh /data instance usable without a manual "cmd wifi set-wifi-enabled".
+# Android 10's `cmd wifi` has no status/set-wifi-enabled commands; use the
+# legacy `svc wifi enable` and poll dumpsys.
 log() { echo "wifi-autoenable: $*" >> /dev/kmsg; }
 
 [ "$(getprop ro.boot.redroid_fake_wifi)" = "1" ] || { log "prop-off"; exit 0; }
 [ "$(getprop sys.boot_completed)" = "1" ] || { log "boot-not-complete"; exit 0; }
 
-# Wait for the wifi service (it can appear after sys.boot_completed).
-for i in $(seq 1 30); do
-  cmd wifi status >/dev/null 2>&1 && break
-  sleep 2
-done
+if dumpsys wifi 2>/dev/null | grep -q "Wi-Fi is enabled"; then
+  setprop sys.redroid.wifi_autoenabled 1
+  log "already-enabled"
+  exit 0
+fi
+
 # give wificond-preload/supplicant a moment to take over
 sleep 5
 
 for i in $(seq 1 30); do
-  if cmd wifi set-wifi-enabled enabled >/dev/null 2>&1; then
+  svc wifi enable >/dev/null 2>&1
+  sleep 2
+  if dumpsys wifi 2>/dev/null | grep -q "Wi-Fi is enabled"; then
     setprop sys.redroid.wifi_autoenabled 1
     log "enabled"
     exit 0
   fi
-  sleep 2
 done
 
 log "failed"
