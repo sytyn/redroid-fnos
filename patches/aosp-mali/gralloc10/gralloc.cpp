@@ -150,6 +150,17 @@ static int gralloc_alloc_buffer(alloc_device_t* dev,
 
     if (err == 0) {
         int attr_fd = ashmem_create_region("gralloc-meta", 4096);
+        if (attr_fd >= 0) {
+            void* attr = mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, attr_fd, 0);
+            if (attr != MAP_FAILED) {
+                memset(attr, 0, 4096);
+                const char* name = "redroid";
+                uint32_t name_len = static_cast<uint32_t>(strlen(name));
+                memcpy(static_cast<char*>(attr) + 2160, &name_len, sizeof(name_len));
+                memcpy(static_cast<char*>(attr) + 2164, name, name_len);
+                munmap(attr, 4096);
+            }
+        }
         private_handle_t* hnd = new private_handle_t(fd, attr_fd, size, 0);
         hnd->attr_size = 4096;
         gralloc_module_t* module = reinterpret_cast<gralloc_module_t*>(
