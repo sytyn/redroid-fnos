@@ -96,6 +96,14 @@ for a in ("lib64", "lib"):
 print("A11 runtime renamed to *_a11")
 PY
 
+# A12-built ANGLE libraries reference unversioned _Unwind_* symbols.
+for a in lib64 lib; do
+    for f in libEGL_angle.so libGLESv2_angle.so libGLESv1_CM_angle.so; do
+        p="$MALI/$a/egl/$f"
+        [ -f "$p" ] && patchelf --add-needed libmali_unwind_shim_unversioned.so "$p" 2>/dev/null || true
+    done
+done
+
 # 2. AHardwareBuffer_getId backport (the A11 GPU stack needs it)
 python3 - "$SRC" "$HERE" <<'PY'
 import os
@@ -270,6 +278,13 @@ if "ro.hardware.egl=mali" not in s:
           "    ro.board.platform=rk3588\n")
     write(prop, s)
 print("redroid.mk props ok")
+
+# Route GLES through ANGLE's Vulkan backend (Mali Vulkan ICD) instead of the
+# Mali EGL/GLES driver, which is A11-only.
+s = read(prop)
+s = s.replace("ro.hardware.egl=angle", "ro.hardware.egl=mali")
+write(prop, s)
+print("redroid.mk egl=mali ok")
 
 # A10 framework keeps using redroid gralloc3; the A11 Mali driver reads the
 # extended handle metadata through the native mapper4 shim.

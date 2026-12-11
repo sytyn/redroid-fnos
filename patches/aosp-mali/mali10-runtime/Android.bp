@@ -21,3 +21,28 @@ cc_library_shared {
     ],
     version_script: "unwind.map",
 }
+
+// Unversioned unwind stubs for A12-built ANGLE libraries (they reference
+// _Unwind_* without the LIBC_R symbol version).
+cc_library_shared {
+    name: "libmali_unwind_shim_unversioned",
+    vendor: true,
+    srcs: ["unwind_shim.cpp"],
+    cflags: ["-Wall", "-Werror"],
+    ldflags: [
+        "-Wl,--no-gc-sections",
+        "-Wl,--allow-multiple-definition",
+        "-Wl,--undefined=_Unwind_Resume",
+        "-Wl,--undefined=_Unwind_RaiseException",
+        "-Wl,--undefined=_Unwind_DeleteException",
+        "-Wl,--undefined=_Unwind_GetIP",
+        "-Wl,--undefined=_Unwind_GetIPInfo",
+        "-Wl,--undefined=_Unwind_GetLanguageSpecificData",
+        "-Wl,--undefined=_Unwind_GetRegionStart",
+        "-Wl,--undefined=_Unwind_SetGR",
+        "-Wl,--undefined=_Unwind_SetIP",
+        "-Wl,--undefined=_Unwind_VRS_Get",
+        "-Wl,--undefined=_Unwind_VRS_Set",
+        "-Wl,--undefined=__gnu_unwind_frame",
+    ],
+}

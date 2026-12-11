@@ -8,6 +8,12 @@
 # A10 system runtime while the GPU stack uses A11 libc++/libhidlbase.
 MALI_FILES := \
     lib64/egl/libGLES_mali.so \
+    lib64/egl/libEGL_angle.so \
+    lib/egl/libEGL_angle.so \
+    lib64/egl/libGLESv1_CM_angle.so \
+    lib/egl/libGLESv1_CM_angle.so \
+    lib64/egl/libGLESv2_angle.so \
+    lib/egl/libGLESv2_angle.so \
     lib/egl/libGLES_mali.so \
     lib64/hw/vulkan.rk3588.so \
     lib/hw/vulkan.rk3588.so \
@@ -68,6 +74,7 @@ PRODUCT_COPY_FILES += \
 
 PRODUCT_PACKAGES += \
     libmali_unwind_shim \
+    libmali_unwind_shim_unversioned \
     android.hardware.graphics.mapper@4.0-impl \
     android.hardware.graphics.mapper@4.0-impl-bifrost
 
