@@ -10,7 +10,7 @@ Mali-G610 ICD），只做渲染适配，不处理 WiFi / BT。
 | 版本 | 镜像 | 状态 | 说明 |
 |---|---|---|---|
 | A10 | `redroid/redroid:10.0.0-a-mali-wifi-bt` | ✅ | `ro.hardware.egl=angle`，SF ANGLE/Mali Vulkan，截图正常；全新 `/data` 首次启动验证通过 |
-| A11 | `redroid/redroid:11.0.0-angle` | ⏳ | 预编译 ANGLE 缺 `ANGLEGetDisplayPlatform` 命名空间；已补 `libEGL` fallback + `libvulkan` present_timestamp，重建中 |
+| A11 | `redroid/redroid:11.0.0-angle` | ✅ | `ro.hardware.egl=angle`，SF ANGLE/Mali Vulkan，截图正常，`crash=0` |
 | A12 | `redroid/redroid:12.0.0-angle` | ✅ | `ro.hardware.egl=angle`，SF ANGLE/Mali Vulkan，截图正常，`crash=0` |
 | A13 | `redroid/redroid:13.0.0-angle` | ⚠️ | SF 已走 ANGLE，但 app HWUI 崩在 `drawRenderNode called on a context with no surface!`，暂不可用 |
 
@@ -28,6 +28,8 @@ docker commit redroid-a12 redroid/redroid:12.0.0-angle
 
 `ro.hardware.vulkan` 保持 `rk3588`。`/vendor/bin/gpu_config.sh` 里的
 `setprop ro.hardware.egl ...` 会失败（`ro.` 属性只读），不影响 `build.prop` 的值。
+镜像里同时把 `gpu_setup_guest` 的 `ro.hardware.vulkan` 从 `pastel` 改成 `rk3588`，
+但这只是兜底；真正生效的是 `build.prop`。
 
 验证结果：
 
@@ -42,7 +44,7 @@ docker commit redroid-a12 redroid/redroid:12.0.0-angle
 
 已知：全新 `/data` 首次启动正常；复用同一 `/data` 的第二次启动会黑屏。
 
-## A11（进行中）
+## A11（已验证）
 
 现有 A11 镜像没有 ANGLE libs；把 overlay11 的 ANGLE 2.1.1 放进
 `/vendor/lib64/egl` 后，`libEGL` 报：
@@ -55,7 +57,7 @@ initializeAnglePlatform failed!
 原因：A11 镜像没有 `ld.config`，`android::GraphicsEnv::getAngleNamespace()` 返回空，
 `android_dlopen_ext("libGLESv2_angle.so", ...)` 加载失败。
 
-源码级修复：
+源码级修复（A11 树）：
 
 1. `frameworks/native/opengl/libs/EGL/egl_angle_platform.cpp`：
    `android_dlopen_ext` 失败后回退 `dlopen("libGLESv2_angle.so")`；
@@ -65,7 +67,22 @@ initializeAnglePlatform failed!
    `//hardware/interfaces/gatekeeper/1.0/software` 可见性（A11 树里的 gatekeeper
    software 模块需要）。
 
-重建 `libEGL libvulkan` 后替换到镜像，再把 `ro.hardware.egl` 改为 `angle`。
+构建与替换：
+
+```bash
+# 构建机
+SKIP_ABI_CHECKS=true m libEGL libvulkan -j48
+# 把 out/.../system/lib[64]/{libEGL,libvulkan}.so 替换进 A11 镜像的 /system/lib[64]
+# 把 overlay11 的 lib*angle*.so 放到 /vendor/lib[64]/egl 和 /system/lib[64]
+# /vendor/build.prop: ro.hardware.egl=angle
+```
+
+验证结果：
+
+- `getprop ro.hardware.egl` = `angle`
+- `dumpsys SurfaceFlinger | grep GLES` =
+  `Google Inc. (ARM), ANGLE (ARM, Vulkan 1.1.218 (Mali-G610), Mali-G610-13.0.0), OpenGL ES 3.1.0`
+- `logcat -b crash` 为空；`screencap` 非黑（~319KB，Launcher 正常）
 
 ## A13（部分打通）
 
@@ -93,15 +110,16 @@ crash 循环、屏幕黑。下一步：
 
 ## Docker 镜像
 
-- `redroid/redroid:12.0.0-angle`：已验证
-- `redroid/redroid:13.0.0-angle`：SF ANGLE，app 崩，暂不可用
-- `redroid/redroid:11.0.0-angle`：待重建 / 验证
-- A10 继续用 `redroid/redroid:10.0.0-a-mali-wifi-bt`（`ro.hardware.egl=angle`）
+- `redroid/redroid:11.0.0-angle`：已验证（sha `4d109854`）
+- `redroid/redroid:12.0.0-angle`：已验证（sha `b0385e43`）
+- `redroid/redroid:13.0.0-angle`：SF ANGLE，app 崩，暂不可用（sha `fb754352`）
+- `redroid/redroid:10.0.0-a-mali-wifi-bt`：A10 ANGLE（sha `cf0c4940`）
 
 ## 后续步骤
 
-1. A11：完成 `libEGL`/`libvulkan` 重建、替换、验证。
-2. A13：定位 `no surface`，决定换 ANGLE libs 还是补平台补丁。
-3. 要把 A11/A13 固化为可重复构建：把 prop 修改和平台补丁写进对应的
+1. A13：定位 `no surface`，决定换 ANGLE libs 还是补平台补丁。
+2. 要把 A11/A12/A13 固化为可重复构建：把 prop 修改和平台补丁写进对应的
    `apply-mali1x.sh`，而不是只依赖 `docker commit`。
-4. 复用 `/data` 二次启动黑屏的问题仍需单独排查（A10/A12 都有）。
+3. 复用 `/data` 二次启动黑屏的问题仍需单独排查（A10/A12 都有）。
+4. 可选：给 A12 的 `gpu_config.sh` 增加一个 `angle` 模式（当前是直接改
+   `/vendor/build.prop`）。
