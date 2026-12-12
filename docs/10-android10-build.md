@@ -107,13 +107,22 @@ A10 框架通过 allocator@2.0/mapper@2.0 分配 Gralloc3 buffer，而 g13p0 Mal
 
 ## A10 原生 ANGLE 实验（2026-12-12）
 
-按 `docs/10-handoff.md` 第 6 节执行，结果记录如下：
+按 `docs/10-handoff.md` 第 6 节执行，结论：**A10 原生 ANGLE（Vulkan backend → Mali-G610
+Vulkan ICD）已跑通**。
 
-- `patches/aosp-mali/apply-angle10.sh` 从 A11 树同步 ANGLE，删除 A10 Soong 不支持的
-  `sdk_version` 和 Java app，用 A10 clang 成功编译 64/32 位
-  `libEGL_angle`、`libGLESv2_angle`、`libGLESv1_CM_angle`，产物 stage 到
+- 版本：A11（2020）ANGLE 能编译，但 app 在 `vkCmdBeginRenderPass` 崩在
+  `libGLES_mali.so`；改用 **A12（2021-07）** `external/angle`，该版本已修复自定义
+  command buffer 问题并支持 native fence。
+- `patches/aosp-mali/apply-angle10.sh` 从 `/path/to/aosp12/external/angle` 同步，
+  删除 A10 Soong 不支持的 `sdk_version` / `min_sdk_version` / license / package 和
+  Java app，去掉 `vendor: true`，用 A10 clang 编译 64/32 位
+  `libEGL_angle`、`libGLESv2_angle`、`libGLESv1_CM_angle`，stage 到
   `/path/to/mali-overlay10/mali/lib[64]/egl/`。
-- `apply-mali10.sh` 增加 `EGL_DRIVER=angle` 开关，并补了四个 A10 平台兼容点：
+- 为消除 `std::bad_cast`：三个库都加 `-Wl,--exclude-libs,libc++_static.a`、
+  `libc++abi.a`，并加 `-fvisibility=hidden`，隐藏 ANGLE 目标文件里实例化的 libc++
+  符号（EGL/GLES 入口仍是 default visibility）。这样 A10 `libhidlbase` 不会和
+  ANGLE 的 libc++ 副本互相解析 `std::locale::id`，也无需强制 NEEDED `libvulkan`。
+- `apply-mali10.sh` 的 `EGL_DRIVER=angle` 开关补了四个 A10 平台兼容点：
   1. `libvulkan` 去掉等待 `service.sf.present_timestamp` 的阻塞（否则 ANGLE Vulkan
      RenderEngine 初始化死锁）；
   2. `libEGL` 在 system-driver `angle` 路径设置 `angleBackend=Vulkan`，避免 wrapper
@@ -123,17 +132,15 @@ A10 框架通过 allocator@2.0/mapper@2.0 分配 Gralloc3 buffer，而 g13p0 Mal
   4. `SyncFeatures` / `GLExtensions` 在 ANGLE 无 native fence 支持时回退
      `Fence::waitForever`，避免 SF 每帧 fence wait 失败。
 - 结果：`sys.boot_completed=1`，SF running 且
-  `GLES: ANGLE (Vulkan 1.1.218(Mali-G610))`；`lshal` 能看到 mapper@4.0
-  passthrough 被多个进程使用，原来的 `vkCreateSwapchainKHR` 空指针崩溃消失。
-- 剩余阻塞：app（SystemUI/Launcher/Settings）在 Skia `glDrawArrays` → ANGLE
-  `flushToPrimary` 时崩在 `/vendor/lib64/egl/libGLES_mali.so`（Mali Vulkan ICD）；
-  `screencap` 仍为黑图，SF/app 的 swapchain buffer + fence 流没有完全打通。
-  判断为 A10 gralloc3 swapchain 图像与 A11 Mali Vulkan 导入/绘制路径不兼容，
-  不是 ANGLE 编译问题。
-- 测试机已恢复 `ro.hardware.egl=mali` 基线；ANGLE 源码/脚本与平台补丁保留在仓库，
-  可继续从 WSI/gralloc 方向攻坚。尝试关闭
-  `ANGLE_USE_CUSTOM_VULKAN_CMD_BUFFERS` 规避 Mali 命令缓冲崩溃，但该 ANGLE 版本
-  query pool 调用不兼容，需同时改 `vk_helpers.cpp`，未继续。
+  `GLES: Google Inc. (ARM), ANGLE (ARM, Vulkan 1.1.218 (Mali-G610), Mali-G610-13.0.0), OpenGL ES 3.1.0`；`crash` buffer 为空、无新 tombstone、无 `std::bad_cast`；
+  Launcher 正常绘制，`screencap` 非黑（~48KB），`gfxinfo` 有帧统计；假蓝牙 ON，
+  假 WiFi 与基线一致（`enabling`，`numSupplicantCrashes=0`）。
+- 测试注意：全新 `/data` 首次启动正常；复用同一 `/data` 的第二次启动会黑屏
+  （Launcher/Settings 的 `screencap` 全黑，但 SF 仍用 ANGLE、`crash=0`）。目前
+  确认与持久化数据/合成状态有关，不是 ANGLE 构建问题；测试时请用全新 data 目录，
+  或删除 `/data` 后重启。根因仍在排查。
+- 测试机当前运行 `ro.hardware.egl=angle` 的 A12 ANGLE 镜像；mali 基线 tar 保留在
+  `user@FNOS_HOST:/tmp/system10.tgz`、`/tmp/vendor10.tgz`，可导入回退。
 
 ## 脚本
 

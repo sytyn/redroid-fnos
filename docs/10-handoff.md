@@ -197,19 +197,34 @@ A11 libGLES_mali.so（g13p0，含 Vulkan）
 
 ## 6.1 A10 原生 ANGLE 实验记录（2026-12-12）
 
-本节记录按第 6 节实际执行后的结果。结论：**ANGLE 本身和 Mali Vulkan 初始化已经打通，
-但 app RenderThread 在 Mali Vulkan 里绘制 A10 gralloc swapchain 图像时崩溃**；SF 合成
-也还有 fence/黑屏问题。基线镜像已恢复，ANGLE 实验产物保留在构建机 overlay 里。
+本节记录按第 6 节实际执行后的结果。结论：**A10 原生 ANGLE（Vulkan backend → Mali-G610
+Vulkan ICD）已跑通**。SF 与 app 都能通过 ANGLE 渲染，`ro.hardware.egl=angle` 可启动、
+可截图、无 crash。关键是用 **A12（2021-07）的 `external/angle`**，并把 ANGLE 静态
+libc++ 的符号彻底隐藏，避免与 A10 `libhidlbase` 的 libc++ 互操作触发 `std::bad_cast`。
+
+### 路线选择
+
+- A11（2020）ANGLE 能编译，但 app 在 `vkCmdBeginRenderPass` 路径崩在
+  `/vendor/lib64/egl/libGLES_mali.so`（Mali Vulkan ICD 的 secondary command buffer）。
+- A12（2021-07）ANGLE 已修复该问题，并支持 native fence，是当前可用版本。
+- 源码：`/path/to/aosp12/external/angle`（`apply-angle10.sh` 默认）。
 
 ### 已完成
 
 1. `patches/aosp-mali/apply-angle10.sh`：
-   - 从 `/path/to/aosp11/external/angle` 同步 ANGLE 到 A10 `external/angle`；
-   - 去掉 A10 Soong 不支持的 `sdk_version`（`cc_genrule` 尤其会报错）；
+   - 从 `/path/to/aosp12/external/angle` 同步 ANGLE 到 A10 `external/angle`；
+   - 去掉 A10 Soong 不支持的 `sdk_version` / `min_sdk_version` /
+     `default_applicable_licenses` / `license` / `package`；
    - 删除 Java Settings app（依赖 A11 才有的 `java_api_finder`）；
-   - 用 A10 clang 成功编译 `libEGL_angle` / `libGLESv2_angle` / `libGLESv1_CM_angle`
-     （64/32 位，~5.5 分钟），并 stage 到 `/path/to/mali-overlay10/mali/lib[64]/egl/`。
-2. A10 平台补丁（已并入 `apply-mali10.sh`）：
+   - 去掉 `vendor: true`（A10 vendor variant 拿不到静态依赖），由 `mali10.mk`
+     把产物复制进 `/vendor/lib[64]/egl/`；
+   - 给三个库加 `-Wl,--exclude-libs,libc++_static.a` 和 `libc++abi.a`；
+   - 给三个库加 `-fvisibility=hidden`，隐藏 ANGLE 自己目标文件里实例化的 libc++
+     符号（EGL/GLES 入口带 `visibility("default")`，仍正常导出）；
+   - stage 时优先取 `system/lib[64]/egl/`；A10 树的 `out/` 里可能残留 A11 的
+     `system/lib[64]/libGLESv2_angle.so`，取错会重新引入 `vkCmdBeginRenderPass` 崩溃；
+   - 用 A10 clang 编译 64/32 位，stage 到 `/path/to/mali-overlay10/mali/lib[64]/egl/`。
+2. A10 平台补丁（已并入 `apply-mali10.sh`，`EGL_DRIVER=angle` 打开）：
    - `ro.hardware.egl=angle` 时，A10 `libEGL` 的 system-driver 路径不会设置
      `angleBackend`，导致 wrapper 先 `native_window_api_connect()`，ANGLE Vulkan WSI
      再 connect 一次 → `-EINVAL`。现在 suffix 为 `angle` 时直接把
@@ -223,47 +238,44 @@ A11 libGLES_mali.so（g13p0，含 Vulkan）
      才会回退 passthrough，否则返回 null 并在 `vkCreateSwapchainKHR` 空指针崩溃。
    - `SyncFeatures::useWaitSync()` / `GLExtensions::hasWaitSync()` 只在真正支持
      `EGL_ANDROID_native_fence_sync` 时才走 EGL 等 fence；ANGLE Vulkan 只有
-     `EGL_KHR_wait_sync`，否则 SF 每帧 fence wait 直接失败（黑屏 + app
-     `dequeueBuffer -110`）。现在 ANGLE 下回退到 `Fence::waitForever`。
+     `EGL_KHR_wait_sync`，否则 SF 每帧 fence wait 直接失败。现在 ANGLE 下回退到
+     `Fence::waitForever`。
+3. `std::bad_cast` 根因与修复：
+   - ANGLE 静态链接 libc++ 并把符号导出；A10 `libhidlbase` 也基于 libc++。两者在
+     同一进程里对 `std::locale::id` / `std::use_facet` 解析到不同副本，构造时
+     `std::bad_cast`。
+   - `--exclude-libs` 只隐藏静态库归档里的符号，ANGLE 自身目标文件里实例化的
+     libc++ 模板仍会导出；因此再加 `-fvisibility=hidden`，让两处都隐藏。
+   - 这样不需要让 `libGLESv2_angle` 强制 NEEDED `libvulkan`，避免每个 GLES app
+     都提前加载 Vulkan loader。
 
 ### 结果
 
 - `sys.boot_completed=1`，SF running；
-  `GLES: Google Inc., ANGLE (Vulkan 1.1.218(Mali-G610)), OpenGL ES 3.0.0`。
-- `lshal` 能看到 `android.hardware.graphics.mapper@4.0::IMapper/default` 被多个
- 进程 passthrough 使用，`native_window_api_connect` / `vkCreateSwapchainKHR`
-  空指针崩溃消失。
-- 某一轮测试 crash buffer = 0；但继续修 fence 后，app（SystemUI/Launcher/Settings）
-  在 Skia `GrGLGpu::sendMeshToGpu → glDrawArrays → ANGLE
-  RenderPassCommandBuffer::flushToPrimary` 时崩在
-  `/vendor/lib64/egl/libGLES_mali.so`（Mali Vulkan ICD）。
-- `screencap` 仍是 3.6KB 黑图；`RenderEngine` 曾有大量 `failed to wait on fence fd`，
-  app 有 `dequeueBuffer failed, error = -110`。说明 SF 与 app 的 swapchain 缓冲/
-  fence 流仍未完全打通。
-
-### 结论
-
-- A10 工具链编译 ANGLE + ANGLE→Mali Vulkan 初始化是可行的，前一轮“A12 ANGLE
-  libhidlbase locale ABI”问题不再出现。
-- 剩余问题集中在 **A10 gralloc3 分配的 swapchain 图像 + A11 Mali Vulkan 的
-  `VK_ANDROID_native_buffer` 导入/绘制路径**，以及 ANGLE Vulkan 的 fence 能力，
-  不是 ANGLE 编译问题。
-- 尝试把 `ANGLE_USE_CUSTOM_VULKAN_CMD_BUFFERS` 设为 0 规避 Mali 的
-  secondary-command-buffer 崩溃，但该 ANGLE 版本的 query pool 调用会编译失败，
-  需要一起改 `vk_helpers.cpp`，成本较高，未继续。
+  `GLES: Google Inc. (ARM), ANGLE (ARM, Vulkan 1.1.218 (Mali-G610), Mali-G610-13.0.0), OpenGL ES 3.1.0`。
+- `crash` buffer 为空、无新 tombstone、无 `std::bad_cast`。
+- Launcher 正常绘制：`screencap` 非黑（~48KB，搜索框/Email/Gallery 等图标可见）；
+  `dumpsys gfxinfo com.android.launcher3` 有帧统计。
+- 假蓝牙保持可用：BT `state=ON`；假 WiFi 与基线一致（`Wi-Fi is enabling`，
+  `numSupplicantCrashes=0`），A10 上仍无法最终 `enabled`。
+- 注意：**全新 `/data` 首次启动正常；复用同一 `/data` 的第二次启动会黑屏**
+  （Launcher 甚至 Settings 的 `screencap` 全黑，但 SF 仍用 ANGLE、`crash=0`）。
+  目前确认与持久化数据/合成状态有关，不是 ANGLE 构建问题；测试时请用全新 data
+  目录，或删除 `/data` 后重启。根因仍在排查（redroid HWC/gralloc 或 framework
+  持久化状态）。
 
 ### 复现 / 产物
 
 ```bash
 # 构建机
-JOBS=48 bash /path/to/apply-angle10.sh /path/to/aosp10 /path/to/mali-overlay10/mali
+JOBS=48 bash /path/to/apply-angle10.sh /path/to/aosp10
 EGL_DRIVER=angle bash /path/to/apply-mali10.sh /path/to/aosp10 /path/to/mali-overlay10/mali
 bash /path/to/build-aosp10.sh
-# 产物仍是 /path/to/aosp-images10/{system,vendor}-cur.tgz
+# 产物：/path/to/aosp-images10/{system,vendor}-cur.tgz
 ```
 
-测试机当前已恢复基线镜像（`ro.hardware.egl=mali`）。ANGLE 实验镜像的 tar 在构建机
-`/path/to/aosp-images10/` 会被下一次构建覆盖，如需保留请先另存。
+测试机当前运行 A12 ANGLE 镜像（`ro.hardware.egl=angle`）。mali 基线 tar 仍保留在
+`user@FNOS_HOST:/tmp/system10.tgz`、`/tmp/vendor10.tgz`，可随时导入回退。
 
 ## 7. 其他可选方向
 
