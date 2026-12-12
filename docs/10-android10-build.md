@@ -17,6 +17,10 @@
 | 假 WiFi | ⚠️ `Wi-Fi is enabling`，`numSupplicantCrashes=0`；wificond-preload/supplicant 已运行，但 system_server 重启导致设置服务不可用 |
 | crash buffer | ❌ 非 0（app RenderThread GL errors + allocator@2.0-service 崩溃） |
 
+> 2026-12-12：已用仓库默认 `ro.hardware.egl=mali` 重建并导入，测试机恢复到可启动
+> A10 基线（boot=1、SF Mali、BT ON、WiFi enabling）。同日的 A10 原生 ANGLE 实验见
+> 文末“A10 原生 ANGLE 实验”。
+
 ## 关键实现
 
 ### A10 系统 + 并行 A11 vendor 运行时
@@ -100,6 +104,36 @@ A10 框架通过 allocator@2.0/mapper@2.0 分配 Gralloc3 buffer，而 g13p0 Mal
    `gralloc.bifrost.so`（不经过 HIDL passthrough），避免跨版本 libhidlbase；
 3. 验证 `eglCreateImageKHR` 不再崩溃后，app RenderThread/SF 才会稳定，
    WiFi 也才能在稳定的 system_server 下完成 enable。
+
+## A10 原生 ANGLE 实验（2026-12-12）
+
+按 `docs/10-handoff.md` 第 6 节执行，结果记录如下：
+
+- `patches/aosp-mali/apply-angle10.sh` 从 A11 树同步 ANGLE，删除 A10 Soong 不支持的
+  `sdk_version` 和 Java app，用 A10 clang 成功编译 64/32 位
+  `libEGL_angle`、`libGLESv2_angle`、`libGLESv1_CM_angle`，产物 stage 到
+  `/path/to/mali-overlay10/mali/lib[64]/egl/`。
+- `apply-mali10.sh` 增加 `EGL_DRIVER=angle` 开关，并补了四个 A10 平台兼容点：
+  1. `libvulkan` 去掉等待 `service.sf.present_timestamp` 的阻塞（否则 ANGLE Vulkan
+     RenderEngine 初始化死锁）；
+  2. `libEGL` 在 system-driver `angle` 路径设置 `angleBackend=Vulkan`，避免 wrapper
+     和 ANGLE WSI 重复 `native_window_api_connect()`；
+  3. VINTF 增加 `mapper@4.0` passthrough 声明（Mali 驱动
+     `IMapper::getService("default", false)` 需要）；
+  4. `SyncFeatures` / `GLExtensions` 在 ANGLE 无 native fence 支持时回退
+     `Fence::waitForever`，避免 SF 每帧 fence wait 失败。
+- 结果：`sys.boot_completed=1`，SF running 且
+  `GLES: ANGLE (Vulkan 1.1.218(Mali-G610))`；`lshal` 能看到 mapper@4.0
+  passthrough 被多个进程使用，原来的 `vkCreateSwapchainKHR` 空指针崩溃消失。
+- 剩余阻塞：app（SystemUI/Launcher/Settings）在 Skia `glDrawArrays` → ANGLE
+  `flushToPrimary` 时崩在 `/vendor/lib64/egl/libGLES_mali.so`（Mali Vulkan ICD）；
+  `screencap` 仍为黑图，SF/app 的 swapchain buffer + fence 流没有完全打通。
+  判断为 A10 gralloc3 swapchain 图像与 A11 Mali Vulkan 导入/绘制路径不兼容，
+  不是 ANGLE 编译问题。
+- 测试机已恢复 `ro.hardware.egl=mali` 基线；ANGLE 源码/脚本与平台补丁保留在仓库，
+  可继续从 WSI/gralloc 方向攻坚。尝试关闭
+  `ANGLE_USE_CUSTOM_VULKAN_CMD_BUFFERS` 规避 Mali 命令缓冲崩溃，但该 ANGLE 版本
+  query pool 调用不兼容，需同时改 `vk_helpers.cpp`，未继续。
 
 ## 脚本
 

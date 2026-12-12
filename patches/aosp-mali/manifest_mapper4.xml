@@ -1,0 +1,16 @@
+<manifest version="1.0" type="device">
+    <!-- The Android 11 Mali g13p0 driver calls IMapper::getService("default",
+         false) while creating swapchain images.  getStub=false still permits
+         the passthrough implementation, but only when VINTF declares the HAL
+         as passthrough (see system/libhidl/transport/ServiceManagement.cpp).
+         A10 only declares mapper@2.1, so add the 4.0 passthrough entry. -->
+    <hal format="hidl">
+        <name>android.hardware.graphics.mapper</name>
+        <transport arch="32+64">passthrough</transport>
+        <version>4.0</version>
+        <interface>
+            <name>IMapper</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
+</manifest>

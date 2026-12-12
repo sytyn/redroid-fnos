@@ -9,6 +9,11 @@ SRC=${1:?usage: apply-mali10.sh AOSP_SRC [OVERLAY]}
 OVERLAY=${2:-/path/to/mali-overlay10/mali}
 HERE=$(cd "$(dirname "$0")" && pwd)
 MALI=$SRC/vendor/redroid/mali10
+# GLES driver selected through ro.hardware.egl.  "mali" is the bootable
+# baseline (A11 g13p0 EGL/GLES); "angle" selects the ANGLE EGL/GLES pair built
+# with the A10 toolchain (Vulkan backend -> Mali Vulkan ICD).
+EGL_DRIVER=${EGL_DRIVER:-mali}
+export EGL_DRIVER
 
 # 1. vendor overlay + the A10-built libc ABI shim
 mkdir -p "$MALI"
@@ -107,6 +112,7 @@ done
 # 2. AHardwareBuffer_getId backport (the A11 GPU stack needs it)
 python3 - "$SRC" "$HERE" <<'PY'
 import os
+import re
 import sys
 
 src = sys.argv[1]
@@ -224,6 +230,108 @@ if "DT_ANDROID_RELR:" not in s:
     write(ldr, s)
 print("linker RELR cases ok")
 
+# 3c. A10's Vulkan loader blocks in EnumerateDeviceExtensionProperties until
+# SurfaceFlinger creates service.sf.present_timestamp.  SurfaceFlinger only
+# creates it after RenderEngine::create(); when the GLES RenderEngine is backed
+# by ANGLE/Vulkan, that is a deadlock during graphics init.  The property's
+# default is "true", so skip the blocking wait.
+vkd = os.path.join(src, "frameworks/native/vulkan/libvulkan/driver.cpp")
+if os.path.isfile(vkd):
+    s = read(vkd)
+    needle = "    android::base::WaitForPropertyCreation(timestamp_property);\n"
+    if needle in s:
+        s = s.replace(
+            needle,
+            "    // SurfaceFlinger sets this only after RenderEngine::create(); the\n"
+            "    // default is \"true\", so do not block a Vulkan-backed RenderEngine.\n",
+            1)
+        write(vkd, s)
+    print("libvulkan present_timestamp wait ok")
+
+# 3d. When ANGLE is loaded as the system EGL driver (ro.hardware.egl=angle,
+# A10's attempt_to_load_system_driver path), the wrapper must not touch the
+# ANativeWindow: ANGLE's Vulkan WSI calls native_window_api_connect() itself.
+# A10 gates that on angleBackend, which the system-driver path never sets, so
+# set it when the suffix is "angle".  (useAngle stays false, keeping the normal
+# eglGetDisplay fallback.)
+egl_entries = os.path.join(
+    src, "frameworks/native/opengl/libs/EGL/Loader.cpp")
+if os.path.isfile(egl_entries):
+    s = read(egl_entries)
+    old = """    dso = load_system_driver("EGL", suffix, exact);
+    if (dso) {
+        initialize_api(dso, cnx, EGL);
+"""
+    new = """    dso = load_system_driver("EGL", suffix, exact);
+    if (dso) {
+        if (suffix && !strcmp(suffix, "angle")) {
+            // ANGLE's Vulkan WSI owns all native_window_* calls.
+            cnx->angleBackend = EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE;
+        }
+        initialize_api(dso, cnx, EGL);
+"""
+    if old in s:
+        s = s.replace(old, new, 1)
+        write(egl_entries, s)
+    print("libEGL angle system-driver backend ok")
+
+# 3e. Declare mapper@4.0 as a passthrough HAL.  The A11 Mali Vulkan driver
+# calls IMapper::getService("default", false); A10's getRawServiceInternal only
+# falls back to passthrough when VINTF says the HAL is passthrough, so without
+# this entry the driver gets a null IMapper and crashes in vkCreateSwapchainKHR.
+mapper_manifest = os.path.join(here, "manifest_mapper4.xml")
+if os.path.isfile(mapper_manifest):
+    import shutil
+    shutil.copyfile(
+        mapper_manifest, os.path.join(src, "device/redroid/manifest_mapper4.xml"))
+    prop = os.path.join(src, "device/redroid/redroid.mk")
+    s = read(prop)
+    if "manifest_mapper4.xml" not in s:
+        if not s.endswith("\n"):
+            s += "\n"
+        s += "\nDEVICE_MANIFEST_FILE += device/redroid/manifest_mapper4.xml\n"
+        write(prop, s)
+    print("mapper@4.0 passthrough manifest ok")
+
+# 3f. RenderEngine waits on buffer fences with EGL_SYNC_NATIVE_FENCE_ANDROID,
+# which needs EGL_ANDROID_native_fence_sync.  ANGLE's Vulkan backend advertises
+# EGL_KHR_wait_sync but not native fence import, so SyncFeatures::useWaitSync()
+# returned true while waitFence() bailed out, making every SurfaceFlinger
+# composition fail its fence wait (black screen, app dequeueBuffer timeouts).
+# Only use the EGL wait path when native fences are actually available; the
+# native Mali driver advertises them, ANGLE falls back to Fence::waitForever.
+sync_features = os.path.join(src, "frameworks/native/libs/gui/SyncFeatures.cpp")
+if os.path.isfile(sync_features):
+    s = read(sync_features)
+    old = """bool SyncFeatures::useWaitSync() const {
+    return (useNativeFenceSync() || useFenceSync()) && mHasWaitSync;
+}"""
+    new = """bool SyncFeatures::useWaitSync() const {
+    // RenderEngine waits with EGL_SYNC_NATIVE_FENCE_ANDROID; EGL_KHR_wait_sync
+    // alone cannot import an Android fence fd.
+    return useNativeFenceSync() && mHasWaitSync;
+}"""
+    if old in s:
+        s = s.replace(old, new, 1)
+        write(sync_features, s)
+    print("SyncFeatures native-fence wait ok")
+
+# 3g. GLExtensions::waitFence() needs both native fence import and wait-sync,
+# but bindExternalTextureBuffer() only checked hasWaitSync().  With ANGLE's
+# Vulkan backend (wait-sync yes, native-fence no) the caller took the EGL path
+# and waitFence() immediately failed.  Tie hasWaitSync() to native fence
+# support so SurfaceFlinger uses Fence::waitForever with ANGLE.
+glext = os.path.join(
+    src, "frameworks/native/libs/renderengine/gl/GLExtensions.h")
+if os.path.isfile(glext):
+    s = read(glext)
+    old = "    bool hasWaitSync() const { return mHasWaitSync; }"
+    new = ("    bool hasWaitSync() const { return mHasWaitSync && mHasNativeFenceSync; }")
+    if old in s:
+        s = s.replace(old, new, 1)
+        write(glext, s)
+    print("GLExtensions native-fence wait gate ok")
+
 # 4. Build the native mapper4 shim against the A10 toolchain.  The A10
 # interface source is copied in; the shim is loaded by the Mali stack through
 # the sphal namespace where the A10 runtime is available.
@@ -268,23 +376,26 @@ print("BoardConfig.mk ok")
 
 prop = os.path.join(src, "device/redroid/redroid.mk")
 s = read(prop)
-if "ro.hardware.egl=mali" not in s:
-    if not s.endswith("\n"):
-        s += "\n"
-    s += ("\nPRODUCT_PROPERTY_OVERRIDES += \\\n"
-          "    ro.hardware.egl=mali \\\n"
-          "    ro.hardware.gralloc=redroid \\\n"
-          "    ro.hardware.vulkan=rk3588 \\\n"
-          "    ro.board.platform=rk3588\n")
-    write(prop, s)
-print("redroid.mk props ok")
-
-# Route GLES through ANGLE's Vulkan backend (Mali Vulkan ICD) instead of the
-# Mali EGL/GLES driver, which is A11-only.
-s = read(prop)
-s = s.replace("ro.hardware.egl=angle", "ro.hardware.egl=mali")
+egl_driver = os.environ.get("EGL_DRIVER", "mali")
+# Repeated applies used to append one more copy of this block every time;
+# collapse them all into a single canonical block so the last value wins
+# deterministically.
+s = re.sub(
+    r"\n?PRODUCT_PROPERTY_OVERRIDES \+= \\\n"
+    r"    ro\.hardware\.egl=[^\n]* \\\n"
+    r"    ro\.hardware\.gralloc=[^\n]* \\\n"
+    r"    ro\.hardware\.vulkan=[^\n]* \\\n"
+    r"    ro\.board\.platform=[^\n]*\n",
+    "", s)
+if not s.endswith("\n"):
+    s += "\n"
+s += ("\nPRODUCT_PROPERTY_OVERRIDES += \\\n"
+      "    ro.hardware.egl=%s \\\n"
+      "    ro.hardware.gralloc=redroid \\\n"
+      "    ro.hardware.vulkan=rk3588 \\\n"
+      "    ro.board.platform=rk3588\n") % egl_driver
 write(prop, s)
-print("redroid.mk egl=mali ok")
+print("redroid.mk props ok (egl=%s)" % egl_driver)
 
 # A10 framework keeps using redroid gralloc3; the A11 Mali driver reads the
 # extended handle metadata through the native mapper4 shim.
