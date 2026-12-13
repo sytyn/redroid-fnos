@@ -113,14 +113,26 @@ crash 循环、屏幕黑。已尝试（均未解决）：
 - `debug.hwui.use_buffer_age=0` / `use_partial_updates=0`：无变化。
 
 结论：失败点在 `libhwui` 的 `EglManager::createSurface` →
-`eglCreateWindowSurface` 返回 `EGL_NO_SURFACE`，不是 ANGLE 初始化问题（SF 正常）。
+`eglCreateWindowSurface`。给 A13 `libEGL` 加日志后拿到：
+
+```text
+eglCreateWindowSurfaceTmpl failed: ... useAngle=1 err=0x300d
+```
+
+`0x300d` = `EGL_BAD_SURFACE`，且 `useAngle=1`（wrapper 没有重复
+`native_window_api_connect`）。说明不是 config/窗口句柄错误，而是 ANGLE Vulkan WSI
+内部创建 surface/swapchain 失败（`vkCreateAndroidSurfaceKHR` /
+`vkCreateSwapchainKHR`），大概率与 A13 AIDL gralloc + `AHardwareBuffer` + Mali g18p0
+Vulkan 的兼容性有关。
+
 下一步：
 
-- 在 `EglManager::createSurface` 打印 `eglGetError()`，确认是 `EGL_BAD_CONFIG`、
-  `EGL_BAD_NATIVE_WINDOW` 还是 `EGL_BAD_MATCH`；
-- 检查 A13 AIDL gralloc / `AHardwareBuffer` 与 ANGLE Vulkan WSI 的格式/usage 兼容性；
-- 必要时从 A13 `external/angle` 重建并带 `--exclude-libs` + `-fvisibility=hidden`，
-  或补 A13 的 `libvulkan` / `libEGL` 平台补丁。
+- 打开 `debug.angle.validation=1` 或抓 Vulkan 驱动日志，确认
+  `vkCreateSwapchainKHR` 的具体失败原因；
+- 检查 A13 AIDL gralloc 分配的 `AHardwareBuffer` 的 format/usage 是否被 ANGLE WSI 支持；
+- 可尝试用 A12 的 `vulkan.rk3588.so`（g13p0）替换 A13 的（g18p0），但 A13 gralloc
+  可能不兼容；
+- 必要时 patch ANGLE 的 `WindowSurfaceVkAndroid` 的 swapchain format/usage。
 
 ## Docker 镜像
 
