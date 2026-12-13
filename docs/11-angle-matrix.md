@@ -3,13 +3,13 @@
 分支：`angle-matrix`
 
 目标：在 RK3588 / fnOS 上给 A10 / A11 / A12 / A13 启用 ANGLE（Vulkan backend →
-Mali-G610 ICD），只做渲染适配，不处理 WiFi / BT。
+Mali-G610 ICD），只做渲染适配。A10 额外移除了 WiFi / BT；A11/A12/A13 保留镜像原有组件。
 
 ## 结论矩阵
 
 | 版本 | 镜像 | 状态 | 说明 |
 |---|---|---|---|
-| A10 | `redroid/redroid:10.0.0-a-mali-wifi-bt` | ✅ | `ro.hardware.egl=angle`，SF ANGLE/Mali Vulkan，截图正常；全新 `/data` 首次启动验证通过 |
+| A10 | `redroid/redroid:10.0.0-angle` | ✅ | 已移除 WiFi/BT；`ro.hardware.egl=angle`，SF ANGLE/Mali Vulkan，`crash=0`，截图正常 |
 | A11 | `redroid/redroid:11.0.0-angle` | ✅ | `ro.hardware.egl=angle`，SF ANGLE/Mali Vulkan，截图正常，`crash=0` |
 | A12 | `redroid/redroid:12.0.0-angle` | ✅ | `ro.hardware.egl=angle`，SF ANGLE/Mali Vulkan，截图正常，`crash=0` |
 | A13 | `redroid/redroid:13.0.0-angle` | ⚠️ | SF 已走 ANGLE，但 app HWUI 崩在 `drawRenderNode called on a context with no surface!`，暂不可用 |
@@ -38,11 +38,17 @@ docker commit redroid-a12 redroid/redroid:12.0.0-angle
   `Google Inc. (ARM), ANGLE (ARM, Vulkan 1.1.218 (Mali-G610), Mali-G610-13.0.0), OpenGL ES 3.1.0`
 - `logcat -b crash` 为空；`screencap` 非黑（~283KB，Launcher 正常）
 
-## A10（已验证）
+## A10（已验证，已移除 WiFi/BT）
 
-见 `docs/10-handoff.md` 6.1：`apply-angle10.sh` + `apply-mali10.sh`（`EGL_DRIVER=angle`）。
-
-已知：全新 `/data` 首次启动正常；复用同一 `/data` 的第二次启动会黑屏。
+- ANGLE：见 `docs/10-handoff.md` 6.1：`apply-angle10.sh` + `apply-mali10.sh`（`EGL_DRIVER=angle`）。
+- 移除 WiFi/BT（镜像级）：
+  - 删 `/vendor/bin/hw/{android.hardware.wifi@1.0-service,wpa_supplicant,android.hardware.bluetooth@1.0-service.sim}`
+  - 删 `/vendor/etc/init/{60-redroid-wifi.rc,wpa_supplicant.rc,android.hardware.wifi@1.0-service.rc,android.hardware.bluetooth@1.0-service.sim.rc}`
+  - 删 `/vendor/bin/{wifi-autoenable.sh,wifi-iface-setup.sh,wificond-preload.sh}`
+  - 删 `/vendor/lib64/{libwificond_nl80211shim.so,libwifi_hal_1_0.so,libwifi-hal.so,libkeystore-*wifi-hidl.so}`
+  - 删 `/system/app/Bluetooth` 和 `BluetoothMidiService`（否则框架会反复拉起 BT 服务并 abort）
+- 结果：`crash=0`，Launcher 正常；`ro.boot.redroid_fake_wifi/bt` 为空，BT `enabled: false`。
+- 已知：全新 `/data` 首次启动正常；复用同一 `/data` 的第二次启动会黑屏。
 
 ## A11（已验证）
 
@@ -100,25 +106,34 @@ ANGLE (ARM, Vulkan 1.3.231 (Mali-G610), Mali-G610-18.0.0), OpenGL ES 3.1.0
 Abort message: 'drawRenderNode called on a context with no surface!'
 ```
 
-crash 循环、屏幕黑。下一步：
+crash 循环、屏幕黑。已尝试（均未解决）：
 
-- 查 app `eglCreateWindowSurface` / `libEGL` / `libvulkan` 日志，确认是 EGL surface
-  创建失败还是 ANGLE 配置不满足；
-- 尝试用 A12 ANGLE libs 替换 A13 的，或从 A13 `external/angle` 重建并带
-  `--exclude-libs` + `-fvisibility=hidden`；
-- 必要时补 A13 的 `libvulkan` / `libEGL` 平台补丁。
+- 用 A12 ANGLE 2.1.1 libs（`812533…`）替换 A13 的（`b93a9f…`）：SF 仍 ANGLE，app 仍 `no surface`；
+- `debug.hwui.renderer=skiagl` / `opengl`：无变化；
+- `debug.hwui.use_buffer_age=0` / `use_partial_updates=0`：无变化。
+
+结论：失败点在 `libhwui` 的 `EglManager::createSurface` →
+`eglCreateWindowSurface` 返回 `EGL_NO_SURFACE`，不是 ANGLE 初始化问题（SF 正常）。
+下一步：
+
+- 在 `EglManager::createSurface` 打印 `eglGetError()`，确认是 `EGL_BAD_CONFIG`、
+  `EGL_BAD_NATIVE_WINDOW` 还是 `EGL_BAD_MATCH`；
+- 检查 A13 AIDL gralloc / `AHardwareBuffer` 与 ANGLE Vulkan WSI 的格式/usage 兼容性；
+- 必要时从 A13 `external/angle` 重建并带 `--exclude-libs` + `-fvisibility=hidden`，
+  或补 A13 的 `libvulkan` / `libEGL` 平台补丁。
 
 ## Docker 镜像
 
+- `redroid/redroid:10.0.0-angle`：A10 ANGLE，无 WiFi/BT（sha `740b4a51`）
 - `redroid/redroid:11.0.0-angle`：已验证（sha `4d109854`）
 - `redroid/redroid:12.0.0-angle`：已验证（sha `b0385e43`）
 - `redroid/redroid:13.0.0-angle`：SF ANGLE，app 崩，暂不可用（sha `fb754352`）
-- `redroid/redroid:10.0.0-a-mali-wifi-bt`：A10 ANGLE（sha `cf0c4940`）
 
 ## 后续步骤
 
-1. A13：定位 `no surface`，决定换 ANGLE libs 还是补平台补丁。
-2. 要把 A11/A12/A13 固化为可重复构建：把 prop 修改和平台补丁写进对应的
+1. A13：按上面的结论，先在 `EglManager::createSurface` 打印 `eglGetError()`，再决定修
+   ANGLE/WSI 还是 A13 gralloc。
+2. 要把 A10 的 WiFi/BT 移除、A11/A12/A13 的 prop/补丁固化为可重复构建：写进对应的
    `apply-mali1x.sh`，而不是只依赖 `docker commit`。
 3. 复用 `/data` 二次启动黑屏的问题仍需单独排查（A10/A12 都有）。
 4. 可选：给 A12 的 `gpu_config.sh` 增加一个 `angle` 模式（当前是直接改
