@@ -26,10 +26,27 @@
    - `repo sync -c -j2 --retry-fetches=10 --no-tags --no-clone-bundle`
    - 日志：`/path/to/sync17.log`
    - 预计 200G 左右，按 USTC 限速会跑数小时
-3. 新 chroot 已开始：
-   - `debootstrap --variant=minbase noble /path/to/noble http://mirrors.ustc.edu.cn/ubuntu/`
-   - 日志：`/data/debootstrap-noble.log`
-   - Ubuntu 24.04（glibc 2.39），用于 A17 prebuilts/clang
+3. 新 chroot 已装好：
+   - `/path/to/noble` = Ubuntu 24.04（glibc 2.39），用于 A17 prebuilts/clang
+   - `debootstrap --variant=minbase noble ...` 已完成
+   - 正在装 AOSP 构建依赖（`/path/to/noble-deps.log`，已加 `universe` 源）
+
+## 设备配置（device_redroid@16.0.0）
+
+- `PRODUCT_SHIPPING_API_LEVEL := 34`
+- 默认会编 `libEGL_angle` / `libGLESv1_CM_angle` / `libGLESv2_angle` 和
+  `vulkan.pastel`（ANGLE + SwiftShader），没有 Mali
+- `BoardConfig.mk` 用 `BoardConfigGsiCommon.mk`，`DEVICE_MANIFEST_FILE += device/redroid/manifest.xml`
+- A17 上先按这个配置最小构建；Mali 在构建后按 A15/A16 的方式注入
+  （或把 A13 `apply-mali.sh` + `folding-patch.py` 适配到 A17 源码）
+
+## 进度
+
+- `repo sync`：A17 源码约 4G+（目标 ~200G），日志 `/path/to/sync17.log`
+- `noble` chroot：已装好，构建依赖安装中
+- 脚本已加入仓库：
+  - `patches/aosp-mali/sync-aosp17.sh`
+  - `patches/aosp-mali/build-aosp17.sh`
 
 ## 后续步骤
 
