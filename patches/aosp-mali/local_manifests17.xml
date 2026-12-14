@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <remote name="redroid" fetch="file:///path/to/redroid-mirror/" revision="redroid-16.0.0" />
+
+    <!-- redroid components.  device/redroid is the newest branch available
+         (redroid-16.0.0); vendor/redroid and the hardware helpers use master. -->
+    <project path="device/redroid" name="device_redroid" groups="redroid" remote="redroid" />
+    <project path="device/redroid-prebuilts" name="device_redroid-prebuilts" groups="redroid" remote="redroid" revision="master" clone-depth="1" />
+    <project path="hardware/redroid/c2" name="redroid-c2" groups="redroid" remote="redroid" revision="master" />
+    <project path="hardware/redroid/omx" name="redroid-omx" groups="redroid" remote="redroid" revision="master" />
+    <project path="vendor/redroid" name="vendor_redroid" groups="redroid" remote="redroid" revision="master" />
+</manifest>

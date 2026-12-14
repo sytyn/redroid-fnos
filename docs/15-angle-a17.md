@@ -1,0 +1,54 @@
+# Android 17 源码构建（启动，2026-12-14）
+
+分支：`angle-matrix`
+
+## 现状
+
+- AOSP 17 已确认可用：manifest 有 `android-17.0.0_r1` / `android-17.0.0_r2`
+  （以及 security 分支），是正式 release，不是 preview。
+- redroid 上游**没有** `redroid-17.0.0` 分支：
+  - `device_redroid` 最新是 `redroid-16.0.0`
+  - `vendor_redroid` 用 `master`
+- 构建机（`user@BUILD_HOST`）资源：
+  - `/data` 剩余 ~622G
+  - 现有源码：A13 198G、A11 188G、A12 200G
+  - chroot 现有 `/path/to/focal`（Ubuntu 20.04），对 A17 工具链偏旧
+
+## 已启动
+
+1. `repo init`（A17）：
+   - 源码目录：`/path/to/aosp17`
+   - `repo init -u https://mirrors.ustc.edu.cn/aosp/platform/manifest -b android-17.0.0_r1 --depth=1 --repo-rev=stable`
+   - 本地 manifest：`/path/to/aosp17/.repo/local_manifests/redroid.xml`
+     （`device_redroid` = `redroid-16.0.0`，`vendor_redroid` = `master`，
+     以及 `redroid-c2` / `redroid-omx` / `device_redroid-prebuilts`）
+2. `repo sync` 已开始：
+   - `repo sync -c -j2 --retry-fetches=10 --no-tags --no-clone-bundle`
+   - 日志：`/path/to/sync17.log`
+   - 预计 200G 左右，按 USTC 限速会跑数小时
+3. 新 chroot 已开始：
+   - `debootstrap --variant=minbase noble /path/to/noble http://mirrors.ustc.edu.cn/ubuntu/`
+   - 日志：`/data/debootstrap-noble.log`
+   - Ubuntu 24.04（glibc 2.39），用于 A17 prebuilts/clang
+
+## 后续步骤
+
+1. 等 `repo sync` 完成（`/path/to/sync17.log` 出现 `Syncing work tree: 100%`）
+2. 安装 chroot 构建依赖（AOSP `install-build-deps.sh` 或等价包）
+3. 适配 redroid 设备配置到 A17：
+   - `device/redroid` 用 `redroid-16.0.0`，A17 的 Soong/VINTF/sepolicy 若有变化需要改
+   - `vendor/redroid` master
+   - 先做最小构建（不追加 fake WiFi/BT 补丁，聚焦渲染）
+4. `source build/envsetup.sh && lunch redroid_arm64-userdebug && m -j`
+5. 产物打包 → 导入测试机 → 按 A15/A16 的方式注入 Mali/ANGLE：
+   - `ro.board.platform=rk3588`
+   - A13 Mali 用户态（或 A17 可用版本）
+   - `vulkan=rk3588`、`mali.rc` dma_heap 0666、BT disable
+
+## 风险
+
+- redroid 没有 A17 分支/补丁；`/path/to/redroid-patches` 只到 A14，
+  A15/A16 镜像是官方预编译。A17 只能用 `device_redroid@16.0.0` 试配，
+  可能需要改 Soong/init/sepolicy。
+- A17 的 Mali/ANGLE 兼容性未知；A13 的 g18p0 用户态在 A17 上可能需要替换。
+- 首次同步/构建周期长（数小时到数天）。
