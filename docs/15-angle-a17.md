@@ -62,6 +62,31 @@
    - A13 Mali 用户态（或 A17 可用版本）
    - `vulkan=rk3588`、`mali.rc` dma_heap 0666、BT disable
 
+## A17 Mali/ANGLE 注入（构建后）
+
+A17 源码构建默认只带 ANGLE + SwiftShader（`redroid.mk` 里的 `libEGL_angle` +
+`vulkan.pastel`），没有 Mali。构建出 `system.img`/`vendor.img` 后，按 A15/A16
+的方式注入 A13 Mali 用户态：
+
+1. `docker import` 镜像（`/path/to/aosp-images17/{system,vendor}-cur.tgz`）
+2. 拷 A13 Mali 用户态（g18p0）+ `liblzma`：
+   - `libGLES_mali.so` / `vulkan.rk3588.so`
+   - `allocator-V1-bifrost` / `allocator-V1-arm` / `mapper@4.0-impl-bifrost`
+   - `libgralloc_priv*` / `libgpudataproducer` / `libgralloctypes` / `libdrm_stack`
+   - `allocator-V1-ndk` / `common-V3-ndk` / A13 `libbacktrace`/`libunwindstack` /
+     `liblzma`
+   - `allocator-V1-service` + rc
+3. VINTF：AIDL allocator V1 + mapper `@4.0::IMapper/default`
+4. props：
+   - `ro.board.platform=rk3588`
+   - `ro.hardware.vulkan=rk3588`（或在 `gpu_config.sh` guest 里改）
+   - `ro.hardware.egl=angle`（默认已是）
+5. `mali.rc` dma_heap 0666
+6. `bt-disable`（A17 的 BT 栈同样可能因 SCHED_FIFO abort）
+7. 验证：SF `ANGLE (ARM, Vulkan …, Mali-G610 …)`、Launcher 非黑、`crash=0`
+
+如果 A13 g18p0 在 A17 上 ABI 不兼容，再考虑用 A16/A17 的 Mali 用户态替换。
+
 ## 风险
 
 - redroid 没有 A17 分支/补丁；`/path/to/redroid-patches` 只到 A14，
