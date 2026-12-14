@@ -12,7 +12,7 @@ Mali-G610 ICD），只做渲染适配。A10 额外移除了 WiFi / BT；A11/A12/
 | A10 | `redroid/redroid:10.0.0-angle` | ✅ | 已移除 WiFi/BT；`ro.hardware.egl=angle`，SF ANGLE/Mali Vulkan，`crash=0`，截图正常 |
 | A11 | `redroid/redroid:11.0.0-angle` | ✅ | `ro.hardware.egl=angle`，SF ANGLE/Mali Vulkan，截图正常，`crash=0` |
 | A12 | `redroid/redroid:12.0.0-angle` | ✅ | `ro.hardware.egl=angle`，SF ANGLE/Mali Vulkan，截图正常，`crash=0` |
-| A13 | `redroid/redroid:13.0.0-angle` | ⚠️ | SF 已走 ANGLE，但 app HWUI 崩在 `drawRenderNode called on a context with no surface!`，暂不可用 |
+| A13 | `redroid/redroid:13.0.0-angle` | ✅ | 已修复 `dma_heap` 权限；`ro.hardware.egl=angle`，SF ANGLE/Mali Vulkan，`crash=0`，截图正常 |
 
 ## A12（已验证，最简单）
 
@@ -90,61 +90,68 @@ SKIP_ABI_CHECKS=true m libEGL libvulkan -j48
   `Google Inc. (ARM), ANGLE (ARM, Vulkan 1.1.218 (Mali-G610), Mali-G610-13.0.0), OpenGL ES 3.1.0`
 - `logcat -b crash` 为空；`screencap` 非黑（~319KB，Launcher 正常）
 
-## A13（部分打通）
+## A13（已验证，已修复）
 
-A13 镜像 `/vendor/lib64/egl/` 已带 A13 ANGLE 2.1.1；把 `ro.hardware.egl` 改为
-`angle` 后，SF 报：
+A13 镜像 `/vendor/lib64/egl/` 已带 A13 自身源码的 ANGLE 2.1.1（`b93a9f2`），
+SF 一开始就能走 ANGLE；但 app 的 `eglCreateWindowSurface` 返回 `EGL_BAD_SURFACE`，
+`libhwui` 断言 `drawRenderNode called on a context with no surface!`。
 
-```text
-ANGLE (ARM, Vulkan 1.3.231 (Mali-G610), Mali-G610-18.0.0), OpenGL ES 3.1.0
-      (ANGLE 2.1.1 git hash: b93a9f24aa3f)
-```
-
-但 app HWUI 在 `SkiaOpenGLPipeline::getFrame()` 触发：
-
-```text
-Abort message: 'drawRenderNode called on a context with no surface!'
-```
-
-crash 循环、屏幕黑。已尝试（均未解决）：
-
-- 用 A12 ANGLE 2.1.1 libs（`812533…`）替换 A13 的（`b93a9f…`）：SF 仍 ANGLE，app 仍 `no surface`；
-- `debug.hwui.renderer=skiagl` / `opengl`：无变化；
-- `debug.hwui.use_buffer_age=0` / `use_partial_updates=0`：无变化。
-
-结论：失败点在 `libhwui` 的 `EglManager::createSurface` →
-`eglCreateWindowSurface`。给 A13 `libEGL` 加日志后拿到：
+给 `libEGL` 加日志后拿到：
 
 ```text
 eglCreateWindowSurfaceTmpl failed: ... useAngle=1 err=0x300d
 ```
 
-`0x300d` = `EGL_BAD_SURFACE`，且 `useAngle=1`（wrapper 没有重复
-`native_window_api_connect`）。说明不是 config/窗口句柄错误，而是 ANGLE Vulkan WSI
-内部创建 surface/swapchain 失败（`vkCreateAndroidSurfaceKHR` /
-`vkCreateSwapchainKHR`），大概率与 A13 AIDL gralloc + `AHardwareBuffer` + Mali g18p0
-Vulkan 的兼容性有关。
+`0x300d` = `EGL_BAD_SURFACE`。继续抓 Vulkan/allocator 日志，真正根因是：
 
-下一步：
+```text
+I/allocator-V1-service: allocate from device system-uncached
+E/allocator-V1-service: libdmabufheap allocation failed for system-uncached heap
+E/allocator-V1-service: buffer allocation failed: Permission denied
+E/GraphicBufferAllocator: Failed to allocate (42 x 46) ... usage 100: 1
+E/vulkan: dequeueBuffer[0] failed: Function not implemented (-38)
+```
 
-- 打开 `debug.angle.validation=1` 或抓 Vulkan 驱动日志，确认
-  `vkCreateSwapchainKHR` 的具体失败原因；
-- 检查 A13 AIDL gralloc 分配的 `AHardwareBuffer` 的 format/usage 是否被 ANGLE WSI 支持；
-- 可尝试用 A12 的 `vulkan.rk3588.so`（g13p0）替换 A13 的（g18p0），但 A13 gralloc
-  可能不兼容；
-- 必要时 patch ANGLE 的 `WindowSurfaceVkAndroid` 的 swapchain format/usage。
+A13 的 `mali.rc` 把 `/dev/dma_heap/system`、`cma`、`cma-uncached` 设成了 `0444`
+（只读），AIDL allocator 无法用它们，回退到 `system-uncached`（`0600 root`）也失败，
+于是 `AHardwareBuffer_allocate` 失败，Mali Vulkan WSI 的 `dequeueBuffer` 返回
+`-ENOSYS`，最终 `EGL_BAD_SURFACE`。
+
+修复（`/vendor/etc/init/mali.rc`）：
+
+```sh
+chmod 0666 /dev/dma_heap/system
+chmod 0666 /dev/dma_heap/cma
+chmod 0666 /dev/dma_heap/cma-uncached
+chmod 0666 /dev/dma_heap/system-uncached
+chmod 0666 /dev/dma_heap/system-dma32
+chmod 0666 /dev/dma_heap/system-uncached-dma32
+```
+
+`system` 节点在 init 后仍可能是 `0444`，但 `cma`/`system-uncached` 已是 `0666`，
+allocator 能正常分配，app 和 `screencap` 都恢复。
+
+验证结果：
+
+- SF：`Google Inc. (ARM), ANGLE (ARM, Vulkan 1.3.231 (Mali-G610),
+  Mali-G610-18.0.0), OpenGL ES 3.1.0`
+- `crash=0`，`eglCreateWindowSurfaceTmpl failed` / `dequeueBuffer -38` 计数为 0
+- `screencap` 非黑（~655KB，Launcher 正常）
+
+> 注意：过程中试过在 `libEGL` 里“始终 `native_window_api_connect`”，这是**错误**的
+> （Mali Vulkan 驱动自己会 connect，导致 `-EINVAL` 双重连接）；最终镜像用的是
+> 原版 `libEGL`，只改了 `mali.rc` 的 `dma_heap` 权限。
 
 ## Docker 镜像
 
 - `redroid/redroid:10.0.0-angle`：A10 ANGLE，无 WiFi/BT（sha `740b4a51`）
 - `redroid/redroid:11.0.0-angle`：已验证（sha `4d109854`）
 - `redroid/redroid:12.0.0-angle`：已验证（sha `b0385e43`）
-- `redroid/redroid:13.0.0-angle`：SF ANGLE，app 崩，暂不可用（sha `fb754352`）
+- `redroid/redroid:13.0.0-angle`：已验证（sha `daab6255`）
 
 ## 后续步骤
 
-1. A13：按上面的结论，先在 `EglManager::createSurface` 打印 `eglGetError()`，再决定修
-   ANGLE/WSI 还是 A13 gralloc。
+1. A13：已修复（`dma_heap` 0666），A10–A13 四个镜像全部可用。
 2. 要把 A10 的 WiFi/BT 移除、A11/A12/A13 的 prop/补丁固化为可重复构建：写进对应的
    `apply-mali1x.sh`，而不是只依赖 `docker commit`。
 3. 复用 `/data` 二次启动黑屏的问题仍需单独排查（A10/A12 都有）。
