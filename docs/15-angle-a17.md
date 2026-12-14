@@ -42,11 +42,16 @@
 
 ## 进度
 
-- `repo sync`：A17 源码约 4G+（目标 ~200G），日志 `/path/to/sync17.log`
-- `noble` chroot：已装好，构建依赖安装中
+- `repo sync`：✅ 完成（~141G，`repo sync has finished successfully`）
+- `noble` chroot：✅ Ubuntu 24.04，AOSP 构建依赖已装（JDK 21、gcc/g++-multilib 等）
+- A17 构建已启动（`/path/to/build17.log`，`/data/build17-run.log`）：
+  - A17 的 `lunch` 格式变了，旧 `lunch redroid_arm64-userdebug` 会报
+    `Invalid lunch combo`；要用 `lunch redroid_arm64-trunk_staging-userdebug`
+  - 当前 `soong_ui --all-modules` 运行中
 - 脚本已加入仓库：
   - `patches/aosp-mali/sync-aosp17.sh`
-  - `patches/aosp-mali/build-aosp17.sh`
+  - `patches/aosp-mali/build-aosp17.sh`（已改为
+    `lunch redroid_arm64-trunk_staging-userdebug`）
 
 ## 后续步骤
 

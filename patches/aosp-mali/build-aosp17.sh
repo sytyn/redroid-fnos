@@ -22,10 +22,11 @@ if mountpoint -q "$R/src"; then
   cur=$(findmnt -n -o TARGET "$R/src" 2>/dev/null || true)
   umount "$R/src" 2>/dev/null || umount -l "$R/src"
 fi
+mkdir -p "$R/src"
 mount --bind "$SRC" "$R/src"
 
 chroot "$R" /bin/bash -lc \
-  "cd /src && source build/envsetup.sh && lunch redroid_arm64-userdebug && m -j$JOBS" \
+  "cd /src && source build/envsetup.sh && lunch redroid_arm64-trunk_staging-userdebug && m -j$JOBS" \
   2>&1 | tee /path/to/build17.log
 
 P=$SRC/out/target/product/redroid_arm64
