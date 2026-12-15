@@ -25,6 +25,11 @@ fi
 mkdir -p "$R/src"
 mount --bind "$SRC" "$R/src"
 
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+if [ -f "$SCRIPT_DIR/patch-aosp17-tree.sh" ]; then
+  bash "$SCRIPT_DIR/patch-aosp17-tree.sh" "$SRC"
+fi
+
 chroot "$R" /bin/bash -lc \
   "cd /src && source build/envsetup.sh && lunch redroid_arm64-trunk_staging-userdebug && m -j$JOBS" \
   2>&1 | tee /path/to/build17.log

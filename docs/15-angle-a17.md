@@ -44,14 +44,24 @@
 
 - `repo sync`：✅ 完成（~141G，`repo sync has finished successfully`）
 - `noble` chroot：✅ Ubuntu 24.04，AOSP 构建依赖已装（JDK 21、gcc/g++-multilib 等）
-- A17 构建已启动（`/path/to/build17.log`，`/data/build17-run.log`）：
+- A17 构建进行中（`/path/to/build17.log`）：
   - A17 的 `lunch` 格式变了，旧 `lunch redroid_arm64-userdebug` 会报
     `Invalid lunch combo`；要用 `lunch redroid_arm64-trunk_staging-userdebug`
-  - 当前 `soong_ui --all-modules` 运行中
+  - 第一次 `soong_build` 因 8G swap 用尽被 OOM kill；已加 32G swap
+    （`/path/to/swap17.img`，总 39G）并降到 `JOBS=16` 后重跑
+  - `soong_build` 已通过（`out/soong/build.redroid_arm64.ninja` ~504MB）
+  - 随后 kati 报重复模块：`avcenc` 同时由
+    `device/redroid-prebuilts` 和 `external/libavc/examples` 定义
+  - 修复：`patches/aosp-mali/patch-aosp17-tree.sh` 在 A17
+    （`PLATFORM_VERSION` 为 `17` 或 `Baklava`）下从
+    `device/redroid-prebuilts/Android.mk` 的预编译 bin 列表中剔除
+    `avcenc`/`vainfo`（平台自带 `external/libavc/examples`、
+    `external/libva-utils`），`build-aosp17.sh` 构建前自动调用它
+  - 已应用修复并重新构建
 - 脚本已加入仓库：
   - `patches/aosp-mali/sync-aosp17.sh`
-  - `patches/aosp-mali/build-aosp17.sh`（已改为
-    `lunch redroid_arm64-trunk_staging-userdebug`）
+  - `patches/aosp-mali/build-aosp17.sh`
+  - `patches/aosp-mali/patch-aosp17-tree.sh`
 
 ## 后续步骤
 
