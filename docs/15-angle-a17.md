@@ -57,7 +57,7 @@
     `device/redroid-prebuilts/Android.mk` 的预编译 bin 列表中剔除
     `avcenc`/`vainfo`（平台自带 `external/libavc/examples`、
     `external/libva-utils`），`build-aosp17.sh` 构建前自动调用它
-  - 已应用修复并重新构建
+  - 已应用修复并重新构建：soong + kati 均通过，正在 `siso`/ninja 编译阶段
 - 脚本已加入仓库：
   - `patches/aosp-mali/sync-aosp17.sh`
   - `patches/aosp-mali/build-aosp17.sh`
