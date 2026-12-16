@@ -186,6 +186,12 @@ A17 源码构建默认只带 ANGLE + SwiftShader（`redroid.mk` 里的 `libEGL_a
   - 新 `system-cur.tgz` 764M（含顶层 `init` first-stage 二进制，
     16.4MB，BuildID `f6b826cb...`）/ `vendor-cur.tgz` 127M
 - 重新导入 `redroid/redroid:17.0.0-angle`（sha `8911687e`）并启动测试中
+- 启动容器（`--privileged`，全新 `/data`）后测试机失联：
+  - `ping FNOS_HOST` 正常，但 22 / 5592(A16) / 5597(A17) 全部
+    `Connection refused`（Windows 与构建机结果一致），持续 10+ 分钟
+  - 测试机原本已运行 7 天，需现场检查/重启
+  - 后续重试前排查：特权容器内 init 若 panic/reboot 可能影响宿主机；
+    尽量禁用 reboot（CAP_SYS_BOOT / seccomp），并先看主机 dmesg
 
 ## 风险
 
