@@ -69,6 +69,12 @@
   - 备注：重启脚本不要用 `pkill -f` 匹配包含自身命令行的模式（会自杀），
     且外层重试要保证幂等，避免重复启动多个构建
   - 备注：`/data` 为 ext3，单文件大小/无 extent 等限制在后续生成超大镜像时要留意
+  - ✅ **构建成功并打包**（2026-12-16 04:46）：
+    - `ninja: 1h3m33.78s Build Succeeded: 27417 steps`
+    - `/path/to/aosp-images17/system-cur.tgz` 751M、
+      `/path/to/aosp-images17/vendor-cur.tgz` 127M
+    - 产物 `out/target/product/redroid_arm64/{system,vendor}.img`
+      （1.5G / 355M）
 - 脚本已加入仓库：
   - `patches/aosp-mali/sync-aosp17.sh`
   - `patches/aosp-mali/build-aosp17.sh`
@@ -114,10 +120,72 @@ A17 源码构建默认只带 ANGLE + SwiftShader（`redroid.mk` 里的 `libEGL_a
 
 如果 A13 g18p0 在 A17 上 ABI 不兼容，再考虑用 A16/A17 的 Mali 用户态替换。
 
+## 首次构建结果（2026-12-16）
+
+- `m -j16` 构建成功：
+  - `ninja: 1h3m33.78s Build Succeeded: 27417 steps`
+  - `/path/to/aosp-images17/system-cur.tgz` 751M、
+    `/path/to/aosp-images17/vendor-cur.tgz` 127M
+  - 产物 `system.img` 1.5G、`vendor.img` 355M
+- 导入测试机后启动失败，排查出两处 A17/redroid 适配点：
+
+### 1. AOSP 17 init 拆成 first-stage / second-stage
+
+- 本构建的 `/system/bin/init` 是 **second-stage** 二进制：
+  - `strings` 有 `Second-stage init requires an argument to main()`
+  - 直接 `/init -> /system/bin/init` 启动会 `SIGABRT`（exit 127）
+- AOSP 17 真正的 first-stage init 是独立模块 `init_first_stage`
+  - 产物：`out/soong/.intermediates/system/core/init/init_first_stage/
+    android_ramdisk_arm64_armv8-a/unstripped/init`
+  - 容器没有 ramdisk，需要把该二进制放到 rootfs 的 `/init`（替代 symlink）
+  - `build-aosp17.sh` 打包 `system-cur.tgz` 时自动把它写为 `./init`
+  - `import-angle17.sh` 遇到旧包（`/init` 是 symlink）时会用
+    `a17-init-first-stage` 替换
+- 首启日志显示 first-stage init 在容器里因挂载错误中止：
+  - `mount("sysfs", "/sys", "sysfs", ...) failed Device or resource busy`
+  - `mount("selinuxfs", "/sys/fs/selinux", "selinuxfs", ...) failed No such file or directory`
+  - `Init encountered errors starting first stage, aborting`
+  - 根因：AOSP 17 把这些挂载错误当 fatal，而 redroid 容器需要容忍
+
+### 2. A17 缺少 redroid 容器启动补丁
+
+`/path/to/redroid-patches/android-15.0.0_r1` 中的 redroid 补丁 A17 尚未打；
+已通过 `patches/aosp-mali/port-redroid-patches17.py` 移植（幂等）：
+
+- 已直接应用成功的 A15 补丁：
+  - `external/minijail` disable seccomp
+  - `external/selinux` ignore selinux（`SE_HACK/se_hack1` 宏）
+  - `frameworks/native` binder fix
+  - `system/core` 0002 allow override `ro.*` prop、0004 ignore input、
+    0005 ignore devfs mount、0006 auto alloc binder devices
+  - `system/libhwbinder`、`system/libvintf`（忽略兼容性检查 / config.gz 读取）
+  - `system/netd` 0002/0003
+- 手动适配到 A17 代码（因路径/代码有变化）：
+  - `system/fs/fs_mgr/libfstab/boot_config.cpp`：读 `/proc/self/cmdline`
+    （A17 把 fs_mgr 从 `system/core/fs_mgr` 移到 `system/fs/fs_mgr`）
+  - `system/core/init/first_stage_init.cpp`：
+    - 不再因 first-stage 挂载错误 `LOG(FATAL)`；`FirstStageMount` 失败只报错
+    - 加 `mount("/system/etc", "/etc")` + `unshare(CLONE_NEWCGROUP)`
+    - 直接 exec `/system/bin/init second_stage` 并透传容器 cmdline 参数
+      （绕过 `selinux_setup`）
+  - `system/core/init/service.cpp`：`ComputeContextFromExecutable` 加 `se_hack1("HACKED")`
+  - `system/core/rootdir/init.rc`：去掉 rootfs remount ro、fusectl mount
+  - `frameworks/base` `ProcessList.java`：cgroup 创建失败不再抛 AssertionError
+  - `packages/modules/Connectivity`：
+    - `bpf/loader/NetBpfLoad.cpp`（A17 路径变了）：忽略 bpf_jit sysctl 写入失败、
+      禁用 loadAllObjects 失败后的 sleep/return
+    - `service/jni/com_android_server_connectivity_ClatCoordinator.cpp`：
+      `fatal = false`
+  - `system/netd`：`BandwidthController` / `Controllers` / `IptablesRestoreController`
+    忽略 iptables/bandwidth 初始化错误
+  - `system/vold/Utils.cpp`：忽略 project quota 错误
+- 这些改动需要重跑 `m` 重新出包；`build-aosp17.sh` 已串入
+  `port-redroid-patches17.py`
+
 ## 风险
 
 - redroid 没有 A17 分支/补丁；`/path/to/redroid-patches` 只到 A14，
   A15/A16 镜像是官方预编译。A17 只能用 `device_redroid@16.0.0` 试配，
-  可能需要改 Soong/init/sepolicy。
+  已手动移植 A15 补丁；后续可能还需适配其他 redroid 补丁。
 - A17 的 Mali/ANGLE 兼容性未知；A13 的 g18p0 用户态在 A17 上可能需要替换。
 - 首次同步/构建周期长（数小时到数天）。
