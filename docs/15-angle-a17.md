@@ -181,6 +181,11 @@ A17 源码构建默认只带 ANGLE + SwiftShader（`redroid.mk` 里的 `libEGL_a
   - `system/vold/Utils.cpp`：忽略 project quota 错误
 - 这些改动需要重跑 `m` 重新出包；`build-aosp17.sh` 已串入
   `port-redroid-patches17.py`
+- 重新构建成功（2026-12-16 08:17 UTC）：
+  - `ninja: 12m22.85s Build Succeeded: 2113 steps`
+  - 新 `system-cur.tgz` 764M（含顶层 `init` first-stage 二进制，
+    16.4MB，BuildID `f6b826cb...`）/ `vendor-cur.tgz` 127M
+- 重新导入 `redroid/redroid:17.0.0-angle`（sha `8911687e`）并启动测试中
 
 ## 风险
 
