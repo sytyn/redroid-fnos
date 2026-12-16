@@ -57,11 +57,18 @@
     `device/redroid-prebuilts/Android.mk` 的预编译 bin 列表中剔除
     `avcenc`/`vainfo`（平台自带 `external/libavc/examples`、
     `external/libva-utils`），`build-aosp17.sh` 构建前自动调用它
-  - 已应用修复并重新构建：soong + kati 均通过，正在 `siso`/ninja 编译阶段
+  - 第二次构建跑到 188022 步后失败：`apexer` 调 `/usr/bin/fallocate`
+    报 `Operation not supported`（`/data` 是 ext3，不支持 fallocate）；且
+    `out` 已涨到 ~100G，磁盘余 ~348G
+  - 修复：`patches/aosp-mali/fix-noble-fallocate.sh` 把 chroot 内
+    `/usr/bin/fallocate` 换成包装脚本，遇到 ext3 不支持时回退 `truncate`
+    （保持稀疏文件大小）；失败命令已手动重跑通过，构建已续跑
+  - 备注：`/data` 为 ext3，单文件大小/无 extent 等限制在后续生成超大镜像时要留意
 - 脚本已加入仓库：
   - `patches/aosp-mali/sync-aosp17.sh`
   - `patches/aosp-mali/build-aosp17.sh`
   - `patches/aosp-mali/patch-aosp17-tree.sh`
+  - `patches/aosp-mali/fix-noble-fallocate.sh`
 
 ## 后续步骤
 

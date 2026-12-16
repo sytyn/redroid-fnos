@@ -29,6 +29,9 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 if [ -f "$SCRIPT_DIR/patch-aosp17-tree.sh" ]; then
   bash "$SCRIPT_DIR/patch-aosp17-tree.sh" "$SRC"
 fi
+if [ -f "$SCRIPT_DIR/fix-noble-fallocate.sh" ]; then
+  bash "$SCRIPT_DIR/fix-noble-fallocate.sh" "$R"
+fi
 
 chroot "$R" /bin/bash -lc \
   "cd /src && source build/envsetup.sh && lunch redroid_arm64-trunk_staging-userdebug && m -j$JOBS" \
