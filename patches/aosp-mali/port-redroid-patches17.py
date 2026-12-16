@@ -12,7 +12,7 @@ ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else "/path/to/aosp17")
 def edit(rel, old, new, count=1):
     p = ROOT / rel
     s = p.read_text()
-    if new in s and old not in s:
+    if new in s:
         return
     if old not in s:
         raise SystemExit(f"pattern not found in {rel}:\n{old[:200]}")
@@ -174,6 +174,24 @@ edit("system/netd/server/IptablesRestoreController.cpp",
      '    }\n'
      '    res = 0; // ignore iptables error\n'
      '    return res;\n')
+
+# -Werror=unused-but-set-variable after patch 0003 disables the error return.
+edit("system/netd/server/TetherController.cpp",
+     '        if (int ret = addForwardChainStats(statsList, statsString, parsedIptablesOutput)) {\n'
+     '#if 0\n'
+     '            return statusFromErrno(-ret, StringPrintf("failed to parse %s tether stats:\\n%s",\n'
+     '                                                      target == V4 ? "IPv4": "IPv6",\n'
+     '                                                      parsedIptablesOutput.c_str()));\n'
+     '#endif\n'
+     '        }',
+     '        if (int ret = addForwardChainStats(statsList, statsString, parsedIptablesOutput)) {\n'
+     '#if 0\n'
+     '            return statusFromErrno(-ret, StringPrintf("failed to parse %s tether stats:\\n%s",\n'
+     '                                                      target == V4 ? "IPv4": "IPv6",\n'
+     '                                                      parsedIptablesOutput.c_str()));\n'
+     '#endif\n'
+     '            (void)ret; // HACKED\n'
+     '        }')
 
 # system/vold: ignore project quota error
 edit("system/vold/Utils.cpp",
