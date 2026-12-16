@@ -63,6 +63,11 @@
   - 修复：`patches/aosp-mali/fix-noble-fallocate.sh` 把 chroot 内
     `/usr/bin/fallocate` 换成包装脚本，遇到 ext3 不支持时回退 `truncate`
     （保持稀疏文件大小）；失败命令已手动重跑通过，构建已续跑
+  - 续跑时 `soong_ui --dumpvars-mode` 出现 futex 挂起（无子进程）；
+    清理 `out/.module_paths/files.db` + `out/soong/build.redroid_arm64.ninja*`
+    后重启，dumpvars 通过并重建 `files.db`，已编译对象保留
+  - 备注：重启脚本不要用 `pkill -f` 匹配包含自身命令行的模式（会自杀），
+    且外层重试要保证幂等，避免重复启动多个构建
   - 备注：`/data` 为 ext3，单文件大小/无 extent 等限制在后续生成超大镜像时要留意
 - 脚本已加入仓库：
   - `patches/aosp-mali/sync-aosp17.sh`
