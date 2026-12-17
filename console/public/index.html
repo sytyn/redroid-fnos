@@ -9,7 +9,7 @@
 <body>
 <header class="topbar">
   <div class="brand">
-    <div class="logo">
+    <div class="logo" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="#0b2e18" stroke-width="1.9" stroke-linecap="round">
         <path d="M7 9a5 5 0 0 1 10 0v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z"/>
         <path d="M8.5 4.5 10 2.5M15.5 4.5 14 2.5"/>
@@ -17,13 +17,17 @@
         <circle cx="14.4" cy="9.2" r=".9" fill="#0b2e18" stroke="none"/>
       </svg>
     </div>
-    <div>
-      <h1>Redroid 控制台</h1>
+    <div class="brand-text">
+      <div class="title-row">
+        <h1>Redroid 控制台</h1>
+        <span class="env-tag">fnOS</span>
+      </div>
       <div class="sub" id="sysline">正在连接…</div>
     </div>
   </div>
   <div class="actions">
-    <button class="btn ghost" id="btnRefresh">刷新</button>
+    <button class="btn ghost" id="btnImages" title="查看本地镜像与镜像目录">镜像仓库</button>
+    <button class="btn ghost" id="btnRefresh" title="刷新实例与系统状态">刷新</button>
     <button class="btn primary" id="btnNew">+ 新建实例</button>
     <label class="switch" title="启动新实例时自动停止其它实例">
       <input type="checkbox" id="chkSingle">
@@ -38,7 +42,10 @@
 
 <main class="layout">
   <aside class="sidebar">
-    <div class="side-title">实例</div>
+    <div class="side-head">
+      <span class="side-title">实例</span>
+      <span class="count-badge" id="instCount">0</span>
+    </div>
     <div id="list" class="list"></div>
     <div class="side-foot" id="sideFoot"></div>
   </aside>
@@ -51,15 +58,16 @@
           <path d="M8 9h8M8 13h5"/>
         </svg>
       </div>
-      <h2>还没有选中的实例</h2>
-      <p>左侧选择一个实例，或新建一个安卓容器。</p>
+      <h2>还没有可用的实例</h2>
+      <p>点击右上角「+ 新建实例」，从镜像仓库选择镜像开始。</p>
     </div>
 
     <div class="detail hidden" id="detail">
       <div class="detail-head">
-        <div>
+        <div class="detail-title-wrap">
           <div class="detail-title" id="dName">—</div>
           <div class="detail-sub" id="dImage">—</div>
+          <div class="badges" id="dBadges"></div>
         </div>
         <div class="detail-actions">
           <select id="playerSel" class="tiny-select" title="解码器">
@@ -67,7 +75,7 @@
             <option value="broadway">Broadway</option>
             <option value="webcodecs">WebCodecs (需 HTTPS)</option>
           </select>
-          <button class="btn tiny ghost" id="btnReloadStream">重载</button>
+          <button class="btn tiny ghost" id="btnReloadStream">重载画面</button>
           <button class="btn primary" id="btnStream">画面</button>
           <button class="btn" id="btnStart">启动</button>
           <button class="btn" id="btnStop">停止</button>
@@ -75,11 +83,26 @@
         </div>
       </div>
 
+      <div class="banner hidden" id="imgWarn">
+        <span class="banner-icon" aria-hidden="true">!</span>
+        <span class="banner-text" id="imgWarnText"></span>
+        <button class="btn tiny" id="btnWarnImages">打开镜像仓库</button>
+      </div>
+
       <div class="screen" id="screen">
         <div class="screen-inner" id="screenIdle">
+          <div class="screen-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="6" y="2.5" width="12" height="19" rx="2.5"/>
+              <path d="M10 5.5h4M11 18.5h2"/>
+            </svg>
+          </div>
           <span class="pill" id="dState">—</span>
-          <p class="hint" id="dHint">实时画面（ws-scrcpy）将在下一阶段接入</p>
-          <code class="adb" id="dAdb">—</code>
+          <p class="hint" id="dHint">实时画面将在串流服务就绪后可用</p>
+          <div class="adb-wrap">
+            <code class="adb" id="dAdb">—</code>
+            <button class="btn tiny ghost" id="btnCopyAdb">复制</button>
+          </div>
         </div>
         <iframe class="screen-frame hidden" id="frame" title="ws-scrcpy" allow="clipboard-read; clipboard-write"></iframe>
         <div class="screen-loading hidden" id="streamLoading">
@@ -88,14 +111,27 @@
         </div>
       </div>
 
-      <div class="meta-grid" id="metaGrid"></div>
+      <div class="ctrlbar" id="ctrlbar">
+        <span class="ctrl-label">设备控制</span>
+        <button class="ctrl-btn" data-key="back">返回</button>
+        <button class="ctrl-btn" data-key="home">主页</button>
+        <button class="ctrl-btn" data-key="recents">任务</button>
+        <span class="ctrl-sep"></span>
+        <button class="ctrl-btn" data-key="power">电源</button>
+        <button class="ctrl-btn" data-key="wake">唤醒</button>
+        <button class="ctrl-btn" data-key="volup">音量 +</button>
+        <button class="ctrl-btn" data-key="voldown">音量 −</button>
+        <span class="ctrl-sep"></span>
+        <button class="ctrl-btn" data-rotate="landscape">横屏</button>
+        <button class="ctrl-btn" data-rotate="portrait">竖屏</button>
+      </div>
 
       <div class="meta-grid" id="metaGrid"></div>
 
       <div class="logbox">
         <div class="loghead">
-          <span>日志</span>
-          <button class="btn tiny ghost" id="btnLog">刷新</button>
+          <span>设备日志 <span class="log-hint">每 5 秒自动刷新</span></span>
+          <button class="btn tiny ghost" id="btnLog">刷新日志</button>
         </div>
         <pre id="logs">—</pre>
       </div>
@@ -107,7 +143,7 @@
   <div class="modal-card">
     <div class="modal-head">
       <h3 id="mTitle">新建实例</h3>
-      <button class="icon-btn" id="mClose">✕</button>
+      <button class="icon-btn" id="mClose" aria-label="关闭">✕</button>
     </div>
     <div class="modal-body">
       <label class="field">
@@ -116,7 +152,7 @@
       </label>
       <label class="field">
         <span>名称</span>
-        <input id="fName" placeholder="例如 Android 14">
+        <input id="fName" placeholder="例如 Android 13 自编译">
       </label>
       <div class="row3">
         <label class="field"><span>宽</span><input id="fW" type="number" value="1080"></label>
@@ -134,13 +170,17 @@
           <option value="mali">Mali 硬件渲染</option>
         </select>
       </label>
+      <label class="checkline">
+        <input type="checkbox" id="fFake">
+        <span>启用假外设（WiFi / GPS / 蓝牙 / 蜂窝）</span>
+      </label>
       <div class="presets">
-        <button data-w="720" data-h="1280">720×1280</button>
-        <button data-w="1080" data-h="1920">1080×1920</button>
-        <button data-w="1080" data-h="2400">1080×2400</button>
-        <button data-w="1280" data-h="720">1280×720</button>
-        <button data-w="1920" data-h="1080">1920×1080</button>
-        <button data-w="2560" data-h="1440">2560×1440</button>
+        <button type="button" data-w="720" data-h="1280">720×1280</button>
+        <button type="button" data-w="1080" data-h="1920">1080×1920</button>
+        <button type="button" data-w="1080" data-h="2400">1080×2400</button>
+        <button type="button" data-w="1280" data-h="720">1280×720</button>
+        <button type="button" data-w="1920" data-h="1080">1920×1080</button>
+        <button type="button" data-w="2560" data-h="1440">2560×1440</button>
       </div>
       <div class="tip" id="mTip"></div>
     </div>
@@ -149,6 +189,33 @@
       <button class="btn primary" id="mSave">保存</button>
     </div>
   </div>
+</div>
+
+<div class="modal hidden" id="imageModal">
+  <div class="modal-card modal-wide">
+    <div class="modal-head">
+      <h3>镜像仓库</h3>
+      <button class="icon-btn" id="imClose" aria-label="关闭">✕</button>
+    </div>
+    <div class="modal-body" id="imBody"></div>
+    <div class="modal-foot">
+      <span class="tip grow" id="imTip"></span>
+      <button class="btn ghost" id="imRefresh">刷新列表</button>
+      <button class="btn primary" id="imDone">完成</button>
+    </div>
+  </div>
+</div>
+
+<div class="taskbar hidden" id="taskBar" role="status" aria-live="polite">
+  <div class="taskbar-head">
+    <span class="taskbar-title">
+      <span class="spin small" id="taskSpin"></span>
+      <span id="taskTitle">任务</span>
+    </span>
+    <button class="icon-btn" id="taskClose" title="隐藏">✕</button>
+  </div>
+  <div class="taskbar-step" id="taskStep"></div>
+  <pre class="taskbar-logs" id="taskLogs"></pre>
 </div>
 
 <div class="toast hidden" id="toast"></div>

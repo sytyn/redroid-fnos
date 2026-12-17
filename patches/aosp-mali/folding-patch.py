@@ -137,6 +137,7 @@ PRODUCT_COPY_FILES += \\
 def mali_rc():
     p = f"{SRC}/vendor/redroid/mali/mali.rc"
     s = open(p).read()
+    orig = s
     if "libdrm.so" not in s:
         s = s.replace("on early-init\n",
                       "on early-init\n"
@@ -145,6 +146,22 @@ def mali_rc():
                       "    symlink /vendor/lib64/libdrm_stack.so /vendor/lib64/libdrm.so.2\n"
                       "    symlink /vendor/lib/libdrm_stack.so /vendor/lib/libdrm.so\n"
                       "    symlink /vendor/lib/libdrm_stack.so /vendor/lib/libdrm.so.2\n", 1)
+    # The prebuilt Mali allocator opens dma-heap nodes read-write; ueventd's
+    # 0444/0600 permissions make HWUI abort with EGL_BAD_ACCESS on fresh data.
+    heap_nodes = ("system", "cma", "cma-uncached", "system-uncached",
+                  "system-dma32", "system-uncached-dma32")
+    for node in heap_nodes:
+        s = s.replace(f"chmod 0444 /dev/dma_heap/{node}", f"chmod 0666 /dev/dma_heap/{node}")
+    missing = "".join(
+        f"    chmod 0666 /dev/dma_heap/{node}\n    chown system system /dev/dma_heap/{node}\n"
+        for node in heap_nodes if f"/dev/dma_heap/{node}\n" not in s)
+    if missing:
+        anchor = "    chmod 0755 /vendor/bin/hw/"
+        if anchor in s:
+            s = s.replace(anchor, missing + anchor, 1)
+        else:
+            s = s.replace("on early-init\n", "on early-init\n" + missing, 1)
+    if s != orig:
         write(p, s)
     print("mali.rc ok")
 

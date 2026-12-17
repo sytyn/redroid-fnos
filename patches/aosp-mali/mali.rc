@@ -6,10 +6,20 @@ on early-init
     symlink /vendor/lib/libdrm_stack.so /vendor/lib/libdrm.so
     symlink /vendor/lib/libdrm_stack.so /vendor/lib/libdrm.so.2
     chmod 0666 /dev/mali0
-    chmod 0444 /dev/dma_heap/system
+    # AOSP's ueventd creates the dma-heap nodes 0444/0600, but the prebuilt
+    # Mali allocator opens them read-write.  Without 0666 AHardwareBuffer
+    # allocation fails and HWUI aborts with EGL_BAD_ACCESS (launcher/SystemUI
+    # crash loop on a fresh data dir).
+    chmod 0666 /dev/dma_heap/system
     chown system system /dev/dma_heap/system
-    chmod 0444 /dev/dma_heap/cma
+    chmod 0666 /dev/dma_heap/cma
     chown system system /dev/dma_heap/cma
-    chmod 0444 /dev/dma_heap/cma-uncached
+    chmod 0666 /dev/dma_heap/cma-uncached
     chown system system /dev/dma_heap/cma-uncached
+    chmod 0666 /dev/dma_heap/system-uncached
+    chown system system /dev/dma_heap/system-uncached
+    chmod 0666 /dev/dma_heap/system-dma32
+    chown system system /dev/dma_heap/system-dma32
+    chmod 0666 /dev/dma_heap/system-uncached-dma32
+    chown system system /dev/dma_heap/system-uncached-dma32
     chmod 0755 /vendor/bin/hw/android.hardware.graphics.allocator-V1-service

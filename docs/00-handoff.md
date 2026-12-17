@@ -1,7 +1,8 @@
 # 交接说明（给下一个 agent / 未来的自己）
 
-> 最后更新：2026-12-03
+> 最后更新：2026-12-17
 > 仓库位置：`REPO_DIR`
+> 当前分支：`main`（界面 + 自编译镜像主线；`angle-matrix` 等分支保留 ANGLE 实验）
 
 ## 当前状态（已验证）
 
@@ -10,12 +11,21 @@
 | fnOS | 1.2.1011，内核 `6.18.18.c1276-trim`，主机名 `fnos-host`，IP `FNOS_HOST` |
 | SSH | `user@FNOS_HOST`，已配置免密，`sudo` 免密 |
 | 应用 | `redroid` 已安装、运行中，入口 `/app/redroid`（网关） |
-| 控制台镜像 | `redroid-console:1`（Node20 + adb + ws-scrcpy Node16） |
-| 实例 | `android13`（5556）、`android16`（5572）等，数据在 `/path/to/redroid-data` |
+| 控制台镜像 | `redroid-console:1`（Node20 + adb + iproute2/util-linux + ws-scrcpy Node16）；2026-12-17 已重建新版 UI |
+| 控制台 UI | 新布局（实例侧栏 / 画面区 / 设备控制栏 / 元数据 / 日志）、镜像仓库（拉取/删除）、任务进度卡片；已部署 fnOS |
+| 自编译默认镜像 | `redroid/redroid:13.0.0-a-mali-fakewifi-bt`（AOSP13 + Mali + 假 WiFi/蓝牙），镜像内 `mali.rc` 已修 dma_heap 0666 |
+| 实例 `android13aosp` | 运行中（端口 5557），使用上述自编译镜像；全新数据目录实测 crash 0、WiFi enabled、BT ON、GLES Mali-G610 |
 | ashmem | `ashmem_linux.ko` 已编译加载，`/dev/ashmem` 存在，开机自动加载 |
 | 串流 | ws-scrcpy `127.0.0.1:18000`，控制台 `/s/` 反代；8000 直连默认关 |
 | Android 16 | 已验证 `sys.boot_completed=1`，需要 `/dev/ashmem` |
 | 备份 | Windows `BACKUP_DIR`（6.26GB，SHA256 校验过） |
+
+> 2026-12-17 备注：`app/cmd/main` 启动控制台容器已加 `--privileged --pid=host --cap-add SYS_ADMIN --cap-add NET_ADMIN`，
+> 控制台镜像需带 `iproute2 util-linux` 才能自动给假 WiFi 实例准备 `wlan0`。NAS 上 Docker 镜像源
+> `docker.fnnas.com` 当时返回 401，重建控制台镜像用了 `FROM redroid-console:1` 叠加新文件的方式；
+> 网络恢复后可直接重新 `docker build`。
+> 另外注意：实际容器数据目录仍是 `/data/...`（宿主机 `/data`，因为 `docker -v` 由宿主 daemon 解释），
+> `/path/to/redroid-data` 下的同名目录是旧/空副本；备份前先确认 `docker inspect` 的 Mounts。
 
 ## 服务器上的固定路径
 
@@ -85,8 +95,16 @@ sudo bash scripts/build-console.sh
 - 1080p+ 串流：需要迁移到 ws-scrcpy-web（scrcpy 3.x + WebCodecs + HTTPS），工作量大。
 - 8000 直连无鉴权：如需加强，可加临时 token 或反向代理鉴权。
 - `appcenter-cli install-fpk` 不支持升级；升级只能应用中心手动安装或直接覆盖文件。
-- 镜像导入（上传 tar → docker load）接口尚未实现，页面只有拉取。
+- 镜像导入（上传 tar → docker load）接口尚未实现，自编译镜像仍需在 fnOS 主机本地导入；镜像仓库页面已支持官方镜像拉取/本地镜像删除。
 - 多实例并发只做了单实例开关，没有内存预算检查。
+- 2026-12-17 界面完善：
+  - `console/public/{index.html,app.js,style.css}` 重做；`console/index.js` 的 CATALOG 自编译 11/12/13 置顶，
+    `fake` 自动推断，新增 `POST /api/images/pull`、`DELETE /api/images`，启动前 `fake-wifi-setup.sh` 自动配 `wlan0`（dummy 不可用时回退 veth），
+    `/rotate` 支持 `landscape`。
+  - `console/fake-wifi-setup.sh` 兼容 fnOS 裁剪内核没有 dummy 模块的情况（dummy → veth 回退）。
+  - 自编译 A13 镜像已用修好的 `patches/aosp-mali/mali.rc`（dma_heap 0666）patch 到 `redroid/redroid:13.0.0-a-mali-fakewifi-bt`；
+    否则全新 `/data` 启动后 launcher/SystemUI 会以 `EGL_BAD_ACCESS` 崩溃循环。
+  - NAS `instances.json` 中 `android13aosp` 已改为自编译 A13 镜像并验证通过；备份在 `instances.json.bak-20261217`。
 
 ## 交接检查清单
 

@@ -188,6 +188,13 @@ gpu 模式区分）。`dumpsys | grep` 报 "Broken pipe" 是 dumpsys 输出被�
 
 ## 已知事项
 
+- **dma_heap 权限（2026-12-17 补丁）**：`ueventd` 默认把 `/dev/dma_heap/*` 建成 `0444/0600`，
+  预编译 Mali allocator 需要读写打开；全新数据目录启动时 launcher/SystemUI 会以
+  `Failed to set damage region ... EGL_BAD_ACCESS` 崩溃循环。`patches/aosp-mali/mali.rc`
+  已对所有 `system/cma/*-uncached/*-dma32` 节点 `chmod 0666` + `chown system system`，
+  `folding-patch.py` 的 `mali_rc()` 也会自动修正权限。
+  `redroid/redroid:13.0.0-a-mali-fakewifi-bt` 已用新 `mali.rc` patch（镜像内容 `/vendor/etc/init/mali.rc`）；
+  旧 A13 镜像若未重建，需更新该文件或启动后对 `/dev/dma_heap/*` chmod 0666。
 - 为省流量没有引入 `webview.xml`：系统里没有 WebView prebuilt，
   WebView 类应用需要后续补 LineageOS 的 prebuilt（走代理可拉）。
 - 这是 AOSP userdebug，不带 GApps；需要 GApps 可参考 MindTheGapps。

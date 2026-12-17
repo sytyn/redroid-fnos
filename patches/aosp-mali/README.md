@@ -64,6 +64,9 @@ sudo umount system vendor
 - mapper 4.0 impl 同时安装为 `-bifrost` / `-redroid` / `-default`，避免
   `ro.hardware.gralloc=redroid` 时找不到实现。
 - fnOS 内核需要 `mali_csffw.bin` 和 `/dev/mali0`（已有）。
+- `/vendor/etc/init/mali.rc` 必须把 `/dev/dma_heap/{system,cma,cma-uncached,system-uncached,system-dma32,system-uncached-dma32}`
+  设成 `0666` 并 `chown system system`；否则全新 data 启动后 HWUI 报 `EGL_BAD_ACCESS` 崩溃循环。
+  `folding-patch.py` 会自动补/改（2026-12-17）。
 
 ## 假蓝牙 + WiFi 自动启用（2026-12-05）
 

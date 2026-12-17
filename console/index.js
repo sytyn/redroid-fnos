@@ -25,19 +25,32 @@ const ENV = Object.assign({}, process.env, {
 });
 
 const CATALOG = [
-  { android: '8.1', image: 'redroid/redroid:8.1.0-latest', gpu: 'guest', verified: false },
-  { android: '9', image: 'redroid/redroid:9.0.0-latest', gpu: 'guest', verified: false },
-  { android: '10', image: 'redroid/redroid:10.0.0-latest', gpu: 'guest', verified: true },
-  { android: '11', image: 'redroid/redroid:11.0.0-latest', gpu: 'guest', verified: false },
-  { android: '12', image: 'redroid/redroid:12.0.0_64only-latest', gpu: 'guest', verified: true },
-  { android: '12 (RK3588)', image: 'iceblacktea/redroid-arm64:12.0.0-250116', gpu: 'mali', verified: true },
-  { android: '13', image: 'redroid/redroid:13.0.0-latest', gpu: 'guest', verified: false },
-  { android: '13 (RK3588)', image: 'cnflysky/redroid-rk3588:lineage-20', gpu: 'mali', verified: true },
-  { android: '13 (AOSP 自编译·Mali)', image: 'redroid/redroid:13.0.0-sytyn', gpu: 'mali', verified: true },
-  { android: '14', image: 'redroid/redroid:14.0.0_64only-latest', gpu: 'guest', verified: true },
-  { android: '15', image: 'redroid/redroid:15.0.0_64only-latest', gpu: 'guest', verified: true },
-  { android: '16', image: 'redroid/redroid:16.0.0_64only-latest', gpu: 'guest', verified: true },
+  // 自编译 AOSP 镜像（RK3588 / Mali-G610 + 假 WiFi/蓝牙）：优先展示与推荐。
+  { android: '13', label: 'Android 13 自编译', tagline: 'AOSP 13 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:13.0.0-a-mali-fakewifi-bt', gpu: 'mali', fake: true, built: true, recommended: true, verified: true },
+  { android: '12', label: 'Android 12 自编译', tagline: 'AOSP 12 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:12.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, built: true, verified: true },
+  { android: '11', label: 'Android 11 自编译', tagline: 'AOSP 11 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:11.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, built: true, verified: true },
+  { android: '8.1', label: 'Android 8.1', tagline: '官方 redroid 8.1（软件渲染）', image: 'redroid/redroid:8.1.0-latest', gpu: 'guest', verified: false },
+  { android: '9', label: 'Android 9', tagline: '官方 redroid 9（软件渲染）', image: 'redroid/redroid:9.0.0-latest', gpu: 'guest', verified: false },
+  { android: '10', label: 'Android 10', tagline: '官方 redroid 10（软件渲染）', image: 'redroid/redroid:10.0.0-latest', gpu: 'guest', verified: true },
+  { android: '11', label: 'Android 11 官方', tagline: '官方 redroid 11（软件渲染）', image: 'redroid/redroid:11.0.0-latest', gpu: 'guest', verified: false },
+  { android: '12', label: 'Android 12 官方', tagline: '官方 redroid 12（软件渲染）', image: 'redroid/redroid:12.0.0_64only-latest', gpu: 'guest', verified: true },
+  { android: '12', label: 'Android 12 RK3588', tagline: '第三方 RK3588 Mali 镜像', image: 'iceblacktea/redroid-arm64:12.0.0-250116', gpu: 'mali', verified: true },
+  { android: '13', label: 'Android 13 官方', tagline: '官方 redroid 13（软件渲染）', image: 'redroid/redroid:13.0.0-latest', gpu: 'guest', verified: false },
+  { android: '13', label: 'Android 13 RK3588', tagline: '第三方 RK3588 / LineageOS 20 镜像', image: 'cnflysky/redroid-rk3588:lineage-20', gpu: 'mali', verified: true },
+  { android: '14', label: 'Android 14', tagline: '官方 redroid 14（软件渲染）', image: 'redroid/redroid:14.0.0_64only-latest', gpu: 'guest', verified: true },
+  { android: '15', label: 'Android 15', tagline: '官方 redroid 15（软件渲染）', image: 'redroid/redroid:15.0.0_64only-latest', gpu: 'guest', verified: true },
+  { android: '16', label: 'Android 16', tagline: '官方 redroid 16（软件渲染）', image: 'redroid/redroid:16.0.0_64only-latest', gpu: 'guest', verified: true },
 ];
+
+function catalogEntry(image) {
+  return CATALOG.find((c) => c.image === image) || null;
+}
+
+function inferFake(image) {
+  const c = catalogEntry(image);
+  if (c) return !!c.fake;
+  return /(?:a-mali|mali-wifi)/i.test(image);
+}
 
 // ---------------------------------------------------------------- utils
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -73,15 +86,20 @@ async function loadState() {
   settings = Object.assign({ singleInstance: true, exposeWss: false }, await readJson(SET_FILE, {}));
   if (!instances) {
     instances = [
-      { id: 'android13', name: 'Android 13', image: 'cnflysky/redroid-rk3588:lineage-20', gpu: 'mali', width: 1920, height: 1080, dpi: 320, fps: 60, port: 5556, dataDir: path.join(DATA, 'android') },
+      { id: 'android13', name: 'Android 13 自编译', image: 'redroid/redroid:13.0.0-a-mali-fakewifi-bt', gpu: 'mali', fake: true, width: 1920, height: 1080, dpi: 320, fps: 60, port: 5556, dataDir: path.join(DATA, 'android') },
+      { id: 'android12a', name: 'Android 12 自编译', image: 'redroid/redroid:12.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, width: 1080, height: 1920, dpi: 320, fps: 60, port: 5564, dataDir: path.join(DATA, 'android12a') },
+      { id: 'android11a', name: 'Android 11 自编译', image: 'redroid/redroid:11.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, width: 1080, height: 1920, dpi: 320, fps: 60, port: 5565, dataDir: path.join(DATA, 'android11a') },
       { id: 'android16', name: 'Android 16', image: 'redroid/redroid:16.0.0_64only-latest', gpu: 'guest', width: 1080, height: 1920, dpi: 320, fps: 30, port: 5572, dataDir: path.join(DATA, 'android16') },
-      { id: 'android15', name: 'Android 15', image: 'redroid/redroid:15.0.0_64only-latest', gpu: 'guest', width: 1080, height: 1920, dpi: 320, fps: 30, port: 5571, dataDir: path.join(DATA, 'android15') },
-      { id: 'android12m', name: 'Android 12 (Mali)', image: 'iceblacktea/redroid-arm64:12.0.0-250116', gpu: 'mali', width: 1080, height: 1920, dpi: 320, fps: 60, port: 5563, dataDir: path.join(DATA, 'android12m') },
       { id: 'android10', name: 'Android 10', image: 'redroid/redroid:10.0.0-latest', gpu: 'guest', width: 1080, height: 1920, dpi: 320, fps: 30, port: 5570, dataDir: path.join(DATA, 'android10') },
     ];
     await saveInstances();
   }
-  for (const i of instances) if (!i.container) i.container = 'redroid-' + i.id;
+  let dirty = false;
+  for (const i of instances) {
+    if (!i.container) { i.container = 'redroid-' + i.id; dirty = true; }
+    if (i.fake === undefined) { i.fake = inferFake(i.image); dirty = true; }
+  }
+  if (dirty) await saveInstances();
 }
 
 async function saveInstances() { await writeJson(INST_FILE, instances); }
@@ -178,9 +196,25 @@ function buildCreateArgs(inst) {
     'androidboot.redroid_fps=' + inst.fps,
     // mali 模式走 dma_heap/ion，memfd 会让 bifrost gralloc 分配失败
     'androidboot.use_memfd=' + (inst.gpu === 'mali' ? 'false' : 'true'),
-    'androidboot.redroid_adbd_bind_eth0=0',
-    'ro.adb.secure=0');
+    'androidboot.redroid_adbd_bind_eth0=0');
+  if (inst.fake) {
+    args.push(
+      'androidboot.redroid_fake_gps=1',
+      'androidboot.redroid_fake_wifi=1',
+      'androidboot.redroid_fake_bt=1',
+      'androidboot.redroid_fake_net=1');
+  }
+  args.push('ro.adb.secure=0');
   return args;
+}
+
+function setupFakeWifi(container) {
+  return new Promise((resolve) => {
+    execFile('/bin/sh', [path.join(__dirname, 'fake-wifi-setup.sh'), container],
+      { env: ENV, timeout: 30000 }, (err, stdout, stderr) => {
+        resolve({ ok: !err, out: ((stdout || '') + (stderr || '')).trim() });
+      });
+  });
 }
 
 async function stopContainer(name) {
@@ -236,6 +270,13 @@ async function startInstance(id) {
         log(t, (lg.stdout + lg.stderr).slice(-4000) || '（容器无输出）');
         fail(t, 'CONTAINER_EXITED', '容器启动后立即退出，查看日志');
         return;
+      }
+
+      if (inst.fake) {
+        step(t, 'wifi', '准备宿主机 wlan0');
+        const w = await setupFakeWifi(inst.container);
+        if (!w.ok) log(t, 'fake-wifi-setup 失败: ' + w.out);
+        else log(t, w.out || 'wlan0 已就绪');
       }
 
       step(t, 'adb', '等待 ADB 连接');
@@ -434,18 +475,21 @@ async function api(req, res, route, query) {
   const method = req.method;
 
   if (route === '/api/state' && method === 'GET') {
-    const [c, imgs] = await Promise.all([dockerContainers(), dockerImages()]);
+    const [c, allImgs] = await Promise.all([dockerContainers(), dockerImages()]);
+    const imgs = allImgs.filter((i) => isRedroidImage(i.ref));
+    const imageSet = new Set(imgs.map((i) => i.ref));
     const list = instances.map((i) => {
       const rt = c[i.container];
       return Object.assign({}, i, {
         state: rt ? (rt.state === 'running' ? 'running' : 'stopped') : 'missing',
         status: rt ? rt.status : '',
+        imageReady: imageSet.has(i.image),
       });
     });
     return json(res, 200, {
       ok: true, user: u, settings, instances: list, catalog: CATALOG,
       system: systemInfo(), prefix: PREFIX, wss: { ready: await checkPort(WSS_PORT) },
-      images: imgs.filter((i) => isRedroidImage(i.ref)),
+      images: imgs,
     });
   }
 
@@ -461,17 +505,86 @@ async function api(req, res, route, query) {
     return json(res, 200, { ok: true, settings });
   }
 
+  if (route === '/api/images/pull' && method === 'POST') {
+    if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
+    let b;
+    try { b = JSON.parse((await readBody(req)).toString('utf8') || '{}'); }
+    catch { return json(res, 400, { error: 'BAD_REQUEST', msg: '请求格式错误' }); }
+    const image = String(b.image || '').trim();
+    if (!image) return json(res, 400, { error: 'BAD_REQUEST', msg: '缺少镜像名' });
+    const entry = catalogEntry(image);
+    if (!entry && !/^redroid\/redroid:[A-Za-z0-9._-]+$/.test(image)) {
+      return json(res, 400, { error: 'BAD_IMAGE', msg: '仅支持拉取镜像目录内的镜像' });
+    }
+    if (entry && entry.built) {
+      return json(res, 400, { error: 'BUILT_LOCAL', msg: '自编译镜像需在 fnOS 主机本地导入，无法在线拉取' });
+    }
+    for (const t of tasks.values()) {
+      if (t.kind === 'pull' && t.image === image && t.state === 'running') {
+        return json(res, 200, { ok: true, task: t.id, reused: true });
+      }
+    }
+    const t = newTask('pull');
+    t.image = image;
+    withLock('image:' + image, async () => {
+      try {
+        step(t, 'pull', '拉取镜像 ' + image);
+        const r = await docker(['pull', image], 20 * 60 * 1000);
+        if (!r.ok) {
+          fail(t, 'PULL_FAILED', ((r.stderr || r.stdout || '').trim().slice(-2000)) || 'docker pull 失败');
+          return;
+        }
+        const last = ((r.stdout || '').trim().split('\n').pop() || '').trim();
+        if (last) log(t, last);
+        step(t, 'done', '镜像已下载');
+        t.state = 'done';
+        t.doneAt = Date.now();
+      } catch (e) {
+        fail(t, 'EXCEPTION', String(e && e.message || e));
+      }
+    });
+    return json(res, 200, { ok: true, task: t.id });
+  }
+
+  if (route === '/api/images' && method === 'DELETE') {
+    if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
+    let b;
+    try { b = JSON.parse((await readBody(req)).toString('utf8') || '{}'); }
+    catch { return json(res, 400, { error: 'BAD_REQUEST', msg: '请求格式错误' }); }
+    const image = String(b.image || '').trim();
+    if (!image) return json(res, 400, { error: 'BAD_REQUEST', msg: '缺少镜像名' });
+    const usedBy = instances.filter((i) => i.image === image);
+    if (usedBy.length) {
+      return json(res, 409, { error: 'IMAGE_IN_USE', msg: '仍有实例使用该镜像：' + usedBy.map((i) => i.name).join('、') });
+    }
+    const r = await docker(['rmi', image], 120000);
+    if (!r.ok) return json(res, 400, { error: 'REMOVE_FAILED', msg: ((r.stderr || r.stdout || '').trim().slice(-1000) || '删除镜像失败') });
+    return json(res, 200, { ok: true });
+  }
+
   if (route === '/api/instances' && method === 'POST') {
     if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
-    const b = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+    let b;
+    try { b = JSON.parse((await readBody(req)).toString('utf8') || '{}'); }
+    catch { return json(res, 400, { error: 'BAD_REQUEST', msg: '请求格式错误' }); }
     if (!b.image) return json(res, 400, { error: 'BAD_REQUEST', msg: '缺少镜像' });
-    if (!await imageExists(b.image)) return json(res, 400, { error: 'IMAGE_MISSING', msg: '镜像未下载' });
+    if (!await imageExists(b.image)) return json(res, 400, { error: 'IMAGE_MISSING', msg: '镜像未下载，请先到「镜像仓库」拉取' });
     const id = (b.id || 'a' + Date.now().toString(36)).replace(/[^a-z0-9_-]/gi, '');
-    const port = b.port || freePort(5556, 5699, instances.map((i) => i.port));
+    const usedPorts = instances.map((i) => i.port);
+    let port;
+    if (b.port) {
+      port = +b.port;
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return json(res, 400, { error: 'BAD_PORT', msg: '端口无效' });
+      if (usedPorts.includes(port)) return json(res, 409, { error: 'PORT_USED', msg: '端口已被其它实例占用' });
+    } else {
+      port = freePort(5556, 5699, usedPorts);
+    }
     if (!port) return json(res, 400, { error: 'NO_PORT', msg: '没有空闲端口' });
+    const entry = catalogEntry(b.image);
     const inst = {
-      id, name: b.name || ('Android ' + id), image: b.image,
-      gpu: b.gpu === 'mali' ? 'mali' : 'guest',
+      id, name: b.name || (entry ? entry.label : 'Android ' + id), image: b.image,
+      gpu: b.gpu === 'mali' ? 'mali' : (b.gpu === 'guest' ? 'guest' : (entry ? entry.gpu : 'guest')),
+      fake: b.fake !== undefined ? !!b.fake : inferFake(b.image),
       width: +b.width || 1080, height: +b.height || 1920, dpi: +b.dpi || 320, fps: +b.fps || 30,
       port: +port, dataDir: b.dataDir || path.join(DATA, id), container: 'redroid-' + id,
     };
@@ -486,12 +599,24 @@ async function api(req, res, route, query) {
     if (!inst) return json(res, 404, { error: 'NOT_FOUND' });
     if (method === 'PATCH') {
       if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
-      const b = JSON.parse((await readBody(req)).toString('utf8') || '{}');
-      for (const k of ['name', 'width', 'height', 'dpi', 'fps', 'gpu', 'port']) {
-        if (b[k] !== undefined) inst[k] = (k === 'name' || k === 'gpu') ? b[k] : +b[k];
+      let b;
+      try { b = JSON.parse((await readBody(req)).toString('utf8') || '{}'); }
+      catch { return json(res, 400, { error: 'BAD_REQUEST', msg: '请求格式错误' }); }
+      if (b.port !== undefined) {
+        const p = +b.port;
+        if (!Number.isInteger(p) || p < 1 || p > 65535) return json(res, 400, { error: 'BAD_PORT', msg: '端口无效' });
+        if (instances.some((i) => i.id !== inst.id && i.port === p)) return json(res, 409, { error: 'PORT_USED', msg: '端口已被其它实例占用' });
+      }
+      for (const k of ['name', 'width', 'height', 'dpi', 'fps', 'gpu', 'port', 'fake']) {
+        if (b[k] !== undefined) {
+          if (k === 'name') inst.name = String(b[k]);
+          else if (k === 'gpu') inst.gpu = b[k] === 'mali' ? 'mali' : 'guest';
+          else if (k === 'fake') inst.fake = !!b[k];
+          else inst[k] = +b[k];
+        }
       }
       await saveInstances();
-      return json(res, 200, { ok: true, instance: inst, note: '分辨率/端口变更需重启容器生效' });
+      return json(res, 200, { ok: true, instance: inst, note: '分辨率/端口/渲染/外设变更需重启容器生效' });
     }
     if (method === 'DELETE') {
       if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });
@@ -535,6 +660,8 @@ async function api(req, res, route, query) {
       next = (cur.stdout || '').trim() === '1' ? 0 : 1;
     } else if (body.mode === 'portrait') {
       next = 0;
+    } else if (body.mode === 'landscape') {
+      next = 1;
     }
     await adbExec(['-s', dev, 'shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'], 15000);
     const r = await adbExec(['-s', dev, 'shell', 'settings', 'put', 'system', 'user_rotation', String(next)], 15000);
@@ -544,7 +671,7 @@ async function api(req, res, route, query) {
   if ((m = route.match(/^\/api\/tasks\/([\w-]+)$/)) && method === 'GET') {
     const t = tasks.get(m[1]);
     if (!t) return json(res, 404, { error: 'NOT_FOUND' });
-    return json(res, 200, { id: t.id, state: t.state, step: t.step, steps: t.steps, logs: t.logs, error: t.error });
+    return json(res, 200, { id: t.id, kind: t.kind, image: t.image, state: t.state, step: t.step, steps: t.steps, logs: t.logs, error: t.error });
   }
 
   if ((m = route.match(/^\/api\/instances\/([\w-]+)\/logs$/)) && method === 'GET') {
