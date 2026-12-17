@@ -302,6 +302,26 @@ edit("packages/modules/Connectivity/staticlibs/native/bpfmapjni/com_android_net_
      '    if (close(pfSocket)) return 0;\n'
      '    return 0;\n')
 
+# Connectivity NetlinkUtils: A17 trunk_staging enables netlink_no_timeout, making
+# getIoTimeoutMs() return 0 (blocking recv indefinitely). In a container the
+# NETLINK_INET_DIAG dump in InetDiagMessage.destroyLiveTcpSockets never finishes,
+# so NetworkPolicyManager's initService thread hangs forever while holding
+# NetworkManagementService.mQuotaLock; every app's StrictMode then blocks in
+# setUidCleartextNetworkPolicy, apps ANR "failed to complete startup", and
+# system_server's main thread is killed by Watchdog waiting for the latch.
+# Restore the A16 300ms IO timeout unconditionally.
+edit("packages/modules/Connectivity/staticlibs/device/com/android/net/module/util/netlink/NetlinkUtils.java",
+     '    public static long getIoTimeoutMs() {\n'
+     '        if (ModuleFlagProvider.isFeatureFlagEnabled(ModuleFlagProvider.FLAG_NETLINK_NO_TIMEOUTS)) {\n'
+     '            return 0L;\n'
+     '        }\n'
+     '        return IO_TIMEOUT_MS;\n'
+     '    }\n',
+     '    public static long getIoTimeoutMs() {\n'
+     '        // redroid: ignore netlink_no_timeout; block forever hangs netd firewall setup\n'
+     '        return IO_TIMEOUT_MS;\n'
+     '    }\n')
+
 # system/netd
 edit("system/netd/server/BandwidthController.cpp",
      '        ALOGE("Updating quota %s failed (%s)", quotaName.c_str(), toString(file).c_str());\n'

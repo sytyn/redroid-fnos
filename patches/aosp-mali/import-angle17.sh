@@ -53,6 +53,22 @@ for f in libunwindstack.so libutilscallstack.so; do
 done
 sudo rm -f "$ROOT/vendor/lib64/libbacktrace.so"
 
+# Test-host /path/to/fnos-volume is Btrfs with trimacl: extracting the Mali tar over the
+# vendor skeleton (whose dirs are 0:2000) re-owns the merged dirs to 1000:1001,
+# and trimacl rewrites drwxr-xr-x to drwx---r-x (0705).  The radio uid 1001
+# then matches the `---` group bits and cannot open /vendor/lib64/libcutils.so,
+# so rild crash-loops in the linker with "libcutils.so not found".  Normalize
+# vendor directory modes after all injections.
+sudo find "$ROOT/vendor" -type d -exec chmod 755 {} +
+
+# AOSP 17 SystemServer validates FEATURE_BLUETOOTH against installed/enabled
+# Bluetooth services.  bt-disable.sh disables com.android.bluetooth at
+# sys.boot_completed=1, so on the next boot BluetoothService aborts with
+# "Conflicting system configuration detected".  Drop the vendor feature flag so
+# SystemServer skips Bluetooth entirely ("No Bluetooth Service").
+sudo sed -i '/android\.hardware\.bluetooth"/d' \
+  "$ROOT/vendor/etc/permissions/handheld_core_hardware.xml"
+
 # Use A17's own liblzma for the vendor namespace (A13 libunwindstack needs it).
 sudo mkdir -p "$ROOT/vendor/lib" "$ROOT/vendor/lib64"
 sudo cp -f "$ROOT/system/lib64/liblzma.so" "$ROOT/vendor/lib64/liblzma.so"

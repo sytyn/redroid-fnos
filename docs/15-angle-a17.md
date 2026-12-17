@@ -241,9 +241,66 @@ A17 源码构建默认只带 ANGLE + SwiftShader（`redroid.mk` 里的 `libEGL_a
      - 验证时热替换后 SurfaceFlinger 立即恢复：
        `ANGLE (ARM, Vulkan 1.3.231 (Mali-G610 (0xA8670000)), Mali-G610-18.0.0),
        OpenGL ES 3.2 (ANGLE 2.1 git hash: 8d879693...)`
-  - 其余已知非阻塞噪音：`/vendor/bin/hw/rild` 缺 `libcutils.so`
-    （sphal 找不到，反复重启但非渲染关键）；netd 的 iptables legacy 报
-    无法初始化 table（已按 A15 补丁忽略）
+  9. system_server `batterystats-handler` 崩溃：`NetworkStatsFactory` 调用
+     `nativeSynchronizeKernelRCU`，容器内无 `PF_KEY` 套接字返回 `-EPROTONOSUPPORT(-97)`
+     抛 `ServiceSpecificException`；`bpfmapjni/.../Bpf.cpp` 改为返回 0
+  10. 应用全部 `failed to complete startup` / system_server Watchdog 杀进程：
+      A17 `trunk_staging` 的 aconfig flag `netlink_no_timeout` 默认开启，
+      `NetlinkUtils.getIoTimeoutMs()` 返回 0，`recvMessage()` 的 `SO_RCVTIMEO`
+      变成无限阻塞。`NetworkPolicyManagerService.initService` 在持有
+      `NetworkManagementService.mQuotaLock` 时调用
+      `ConnectivityService.closeSocketsForFirewallChainLocked` →
+      `InetDiagMessage.destroyLiveTcpSockets` → `Os.read(NETLINK_INET_DIAG)`
+      永不返回；所有应用启动时 `StrictMode.initVmDefaults` →
+      `setUidCleartextNetworkPolicy` 等锁 20s 触发启动超时 ANR，
+      system_server main 在 `NetworkPolicyManagerService.systemReady` 的
+      latch 上阻塞 60s 后被 Watchdog 杀掉重启。
+      修复：`NetlinkUtils.getIoTimeoutMs()` 忽略该 flag，始终返回
+      `IO_TIMEOUT_MS`（300ms，恢复 A16 行为）。测试时曾用
+      `device_config put com_android_tethering com.android.tethering.flags.netlink_no_timeout false`
+      运行期验证，但最终镜像已内置源码修复，不依赖 `/data` 覆盖。
+  11. `rild` 循环报 `library "libcutils.so" not found`：测试机 `/path/to/fnos-volume` 是
+      Btrfs 且带 `trimacl`。`mali15.tgz` 以 uid 1000:1001 覆盖从 vendor
+      tar（uid 0:2000）解出的目录，trimacl 会把 `/vendor/lib64`、
+      `/vendor/lib64/{hw,egl}` 的 `drwxr-xr-x` 改写成 `drwx---r-x`(0705)。
+      rild 以 `radio`(uid 1001,gid 1001) 运行，命中 group `---` 位（不会回退
+      other r-x），无法打开 `/vendor/lib64/libcutils.so`。
+      修复：导入脚本在注入/复制后对 `$ROOT/vendor` 下所有目录
+      `chmod 755`；rild 正常启动，crash buffer 不再有 linker 报错。
+  12. A17 重启后 `Conflicting system configuration detected`：
+      `SystemServer` 对 `FEATURE_BLUETOOTH` 为 true 但找不到可处理
+      `android.bluetooth.IAdapter` 的已启用服务时直接 FATAL（BluetoothService
+      构造失败）。首次启动时 `bt-disable.sh` 在 `sys.boot_completed=1` 后
+      `pm disable-user com.android.bluetooth`，导致**第二次启动**必然崩溃。
+      修复：导入脚本从 `/vendor/etc/permissions/handheld_core_hardware.xml`
+      移除 `android.hardware.bluetooth` feature，SystemServer 记录
+      `No Bluetooth Service (Bluetooth Hardware Not Present)` 并跳过蓝牙服务。
+  - 其余已知非阻塞噪音：netd 的 iptables legacy 报无法初始化 table（已按 A15
+    补丁忽略）；SystemUI 的 `telephony service is null` / `Bluetooth service is null`
+    日志（非崩溃）。
+
+## 最终镜像验证（2026-12-17）
+
+- 源码修复合并进 `port-redroid-patches17.py`（新增 `NetlinkUtils.getIoTimeoutMs()`）；
+  导入修复合并进 `import-angle17.sh`（vendor 目录 chmod 755 + 移除蓝牙 feature）；
+  增量构建成功（`6:35`），重新导入
+  `redroid/redroid:17.0.0-angle`：
+  - image id `67f08c57cee5`
+  - sha256 `67f08c57cee534d900fafed5d48ab888a6f09cf77f07a6443e9be1904fbe00a4`
+  - `docker run` 时使用 `--privileged --cap-drop=SYS_BOOT --security-opt label=disable`
+- 全新 `/data` 启动验证（无任何运行期 `device_config` 覆盖 / 手工 chmod）：
+  - `sys.boot_completed=1`、`dev.bootcomplete=1`、`bpf.progs_loaded=1`
+  - `ro.hardware.egl=angle`、`ro.hardware.vulkan=rk3588`、`ro.board.platform=rk3588`
+  - `surfaceflinger/zygote/netd/vold/vendor.ril-daemon=running`
+  - `systemui`、`launcher3` (QuickstepLauncher) 存活，
+    topResumedActivity=`com.android.launcher3/.uioverrides.QuickstepLauncher`
+  - `dumpsys SurfaceFlinger`:
+    `GLES: Google Inc. (ARM), ANGLE (ARM, Vulkan 1.3.231 (Mali-G610 (0xA8670000)),
+    Mali-G610-18.0.0), OpenGL ES 3.2 (ANGLE 2.1 git hash: 8d879693...)`
+  - `logcat -b crash` 为空（0 行）、`/data/tombstones` 0 个、`/data/anr` 0 个
+  - rild linker 报错 0 次、`vendor.ril-daemon` 正常 running
+  - `screencap` 截图（720x1280）显示 Launcher 桌面、状态栏、导航栏
+- 测试机当前容器 `redroid-a17` 使用该镜像运行中（端口 5597）。
 
 ## 风险
 
