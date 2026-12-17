@@ -1,0 +1,43 @@
+param(
+  [string[]]$Tags = @('17.0.0-angle'),
+  [string]$Repo = 'sytyn/redroid',
+  [string]$Nas = 'user@FNOS_HOST',
+  [string]$WorkDir = (Join-Path $env:TEMP 'redroid-push'),
+  [switch]$AllAngle,
+  [switch]$KeepTar
+)
+
+# Push self-built redroid images from the fnOS NAS to Docker Hub using the
+# Windows Docker Desktop login (docker login already done on this machine).
+# Example:
+#   .\tools\push-dockerhub.ps1                          # 17.0.0-angle -> sytyn/redroid:17.0.0-angle
+#   .\tools\push-dockerhub.ps1 -AllAngle                # all 10-17 angle images
+#   .\tools\push-dockerhub.ps1 -Tags 16.0.0-angle,15.0.0-angle
+#   .\tools\push-dockerhub.ps1 -Repo sytyn/redroid-fnos -Tags 17.0.0-angle
+
+$ErrorActionPreference = 'Stop'
+if ($AllAngle) {
+  $Tags = @('17.0.0-angle','16.0.0-angle','15.0.0-angle','14.0.0-angle','13.0.0-angle','12.0.0-angle','11.0.0-angle','10.0.0-angle')
+}
+if (-not $Tags) { throw 'No tags specified' }
+New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
+
+foreach ($tag in $Tags) {
+  $src = "redroid/redroid:$tag"
+  $dst = "${Repo}:$tag"
+  $tgz = Join-Path $WorkDir ("redroid-" + ($tag -replace '[:/]', '_') + '.tar.gz')
+  Write-Host "==> [$tag] exporting $src from $Nas"
+  if (Test-Path $tgz) { Remove-Item $tgz -Force }
+  cmd /c "ssh $Nas ""sudo docker save $src | gzip -1"" > ""$tgz"""
+  if ($LASTEXITCODE -ne 0) { throw "export failed for $src (exit $LASTEXITCODE)" }
+  Write-Host "==> [$tag] loading $([math]::Round((Get-Item $tgz).Length / 1MB, 1)) MB into Windows Docker"
+  docker load -i $tgz
+  if ($LASTEXITCODE -ne 0) { throw "docker load failed for $src" }
+  docker tag $src $dst
+  if ($LASTEXITCODE -ne 0) { throw "docker tag failed: $src -> $dst" }
+  Write-Host "==> [$tag] pushing $dst"
+  docker push $dst
+  if ($LASTEXITCODE -ne 0) { throw "docker push failed for $dst" }
+  if (-not $KeepTar) { Remove-Item $tgz -Force }
+  Write-Host "==> [$tag] done: $dst"
+}

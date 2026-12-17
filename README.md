@@ -21,6 +21,32 @@
 - 首次启动自动生成 Android 10–17 ANGLE 八个实例；启动 / 停止 / 拉取镜像用右下角任务卡片展示步骤与日志；串流黑屏或超时会在画面区提示。
 - 已实测 Android 17 全新 `/data` 启动：`sys.boot_completed=1`、`ro.hardware.egl=angle`、`GLES: ANGLE (ARM, Vulkan 1.3.231 (Mali-G610), Mali-G610-18.0.0)`、`logcat -b crash` 0 行、tombstones 0 个、QuickstepLauncher 获焦。
 
+## 推送到 Docker Hub（Windows 已登录 `sytyn`）
+
+镜像保存在 fnOS NAS 上，Windows Docker Desktop 的登录态可以直接用来推送（注意 Windows 默认是 amd64，不能直接运行 arm64 镜像，但可以 load / tag / push）：
+
+```powershell
+# 默认推送 17.0.0-angle 为 sytyn/redroid:17.0.0-angle（自动从 NAS docker save 流式 gzip 传到本机）
+.\tools\push-dockerhub.ps1
+
+# 推送全部 10–17 ANGLE 镜像（每个约 1-2GB）
+.\tools\push-dockerhub.ps1 -AllAngle
+
+# 自定义 Docker Hub 仓库名 / 只推指定 tag
+.\tools\push-dockerhub.ps1 -Repo sytyn/redroid-fnos -Tags 17.0.0-angle,16.0.0-angle
+```
+
+等价手工命令（单个镜像）：
+
+```powershell
+# 在 Windows 导出 NAS 上的镜像（保留二进制流）
+cmd /c 'ssh user@FNOS_HOST "sudo docker save redroid/redroid:17.0.0-angle | gzip -1" > redroid17.tar.gz'
+docker load -i redroid17.tar.gz
+docker tag redroid/redroid:17.0.0-angle sytyn/redroid:17.0.0-angle
+docker login            # Windows 已登录可跳过
+docker push sytyn/redroid:17.0.0-angle
+```
+
 ## 成品镜像（测试机 docker images）
 | 镜像 | 大小 | 说明 |
 |---|---|---|
