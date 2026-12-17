@@ -23,6 +23,8 @@
 
 ## 推送到 Docker Hub（Windows 已登录 `sytyn`）
 
+已推送：`docker.io/sytyn/redroid:17.0.0-angle`（arm64，2026-12-17；push 成功，约 2GB）。其余 10–16 ANGLE 镜像可用下方脚本按需推送。
+
 镜像保存在 fnOS NAS 上，Windows Docker Desktop 的登录态可以直接用来推送（注意 Windows 默认是 amd64，不能直接运行 arm64 镜像，但可以 load / tag / push）：
 
 ```powershell
