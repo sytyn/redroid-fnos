@@ -192,6 +192,58 @@ A17 源码构建默认只带 ANGLE + SwiftShader（`redroid.mk` 里的 `libEGL_a
   - 测试机原本已运行 7 天，需现场检查/重启
   - 后续重试前排查：特权容器内 init 若 panic/reboot 可能影响宿主机；
     尽量禁用 reboot（CAP_SYS_BOOT / seccomp），并先看主机 dmesg
+- 宿主测试机重启后继续排查（2026-12-17）：
+  - 上次失联根因（看 `/var/log/kern.log`）：容器启动 1s 后
+    `sysrq: Terminate All Tasks`。AOSP init 的 `reboot.cpp` 在
+    `KillAllProcesses(true)` 时写 `i` 到 `/proc/sysrq-trigger`（procfs 非
+    命名空间隔离），特权容器里直接杀掉宿主机全部用户态进程；同时
+    服务 `reboot_on_failure` 失败会触发该 shutdown 路径
+  - 安全措施（`port-redroid-patches17.py` + `import-angle17.sh`）：
+    - `reboot_utils.cpp` `RebootSystem()` 在容器中直接 `_exit(1)`，不调用
+      `reboot(2)`
+    - `PROC_SYSRQ` 改为 `/dev/null`；导入脚本还会把 init 二进制里的
+      `/proc/sysrq-trigger` 字符串换成 `/dev/null`
+    - `service.cpp` 忽略 `reboot_on_failure`（仅记录日志）；导入脚本同时
+      移除 rc 中的 `reboot_on_failure`
+    - 启动容器使用 `--cap-drop=SYS_BOOT`
+- A17 首启逐项排障（均已加入 `port-redroid-patches17.py` / 导入脚本）：
+  1. cgroup2：A17 `CgroupSetup()` 遇到 v1 controller 挂载失败即 return false，
+     导致 `/sys/fs/cgroup/system` 未创建、所有服务 `createProcessGroup`
+     ENOENT。改为失败仅告警继续（`cgroup_map_write.cpp`）
+  2. 单 mount namespace：`SwitchToMountNamespaceIfNeeded` 在
+     `bootstrap_ns_id == default_ns_id` 时对同一 namespace 调 `setns` 报
+     EINVAL，导致 `enter_default_mount_ns` 失败；直接返回
+  3. first-stage：A17 `InitDevices` 才会创建 `/dev/block`，但 redroid 无
+     fstab 导致 `FirstStageMount` 不可用被跳过；在 `FirstStageMain` 中显式
+     `mkdir /dev/block` 和 `/dev/block/mapper`，apesxd-bootstrap 才能 mknod
+     loop 设备挂载 39 个 APEX
+  4. HIDL `hwservicemanager` 崩溃：A17 `getBinderCallingContext()` 在
+     `getCallingSid()==nullptr` 时 CHECK 失败；移植 A15 libbinder 思路到
+     `system/libhwbinder/IPCThreadState.cpp`，`mCallingSid = "HACKED"`
+  5. `NetBpfLoad` 早退：共享内核已有 BPF 对象时 `bpfGetNextProgId/MapId`
+     返回 32/33 导致 `bpfloader` 退出、init 的 `wait_for_prop
+     bpf.progs_loaded 1` 卡住；忽略已有对象检查，并在 doLoad 失败时兜底
+     设置 `bpf.progs_loaded=1` 后返回 0
+  6. netd `BpfHandler::init` 失败会 `abort()`；改为返回 -1 继续（netd 还在
+     `Controllers.cpp` 中因 XFRM netlink 不可用 `exit(4)`，改为仅告警继续）
+  7. `system_server` ashmem：A17 libcutils 新逻辑要求
+     `/dev/ashmem<boot_id>`，容器宿主内核只有 `/dev/ashmem`，导致
+     `ApplicationSharedMemory` 抛 ENOENT、system_server 每 5s 崩溃并被
+     netd 的 `onrestart restart zygote` 连锁重启；改
+     `libcutils/ashmem-dev.cpp` 的 `get_ashmem_device_path()` 直接返回
+     `/dev/ashmem`
+  8. ANGLE/Vulkan ABI：A13 的 vendor `libbacktrace/libutilscallstack/
+     libunwindstack` 引用旧 `android::base::Basename(std::string const&)`，
+     A17 libbase 已改为 `Basename(std::string_view)`，加载
+     `vulkan.rk3588.so` 报 cannot locate symbol；导入时用 A17 自己的
+     `/system/lib64/{libunwindstack,libutilscallstack}.so` 替换 vendor 版本并
+     删除 vendor `libbacktrace.so`
+     - 验证时热替换后 SurfaceFlinger 立即恢复：
+       `ANGLE (ARM, Vulkan 1.3.231 (Mali-G610 (0xA8670000)), Mali-G610-18.0.0),
+       OpenGL ES 3.2 (ANGLE 2.1 git hash: 8d879693...)`
+  - 其余已知非阻塞噪音：`/vendor/bin/hw/rild` 缺 `libcutils.so`
+    （sphal 找不到，反复重启但非渲染关键）；netd 的 iptables legacy 报
+    无法初始化 table（已按 A15 补丁忽略）
 
 ## 风险
 

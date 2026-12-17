@@ -22,6 +22,104 @@ def edit(rel, old, new, count=1):
     print(f"patched {rel}")
 
 
+# system/libhwbinder: HIDL counterpart of frameworks/native IPCThreadState hack.
+# Without a non-null calling SID, hwservicemanager aborts in
+# getBinderCallingContext() (CHECK_EQ(getServingStackPointer(), nullptr)).
+edit("system/libhwbinder/IPCThreadState.cpp",
+     '            mCallingPid = tr.sender_pid;\n'
+     '            mCallingSid = reinterpret_cast<const char*>(tr_secctx.secctx);\n'
+     '            mCallingUid = tr.sender_euid;\n',
+     '            mCallingPid = tr.sender_pid;\n'
+     '            mCallingSid = "HACKED";\n'
+     '            mCallingUid = tr.sender_euid;\n')
+
+# system/core/init mount_namespace.cpp: with a single mount namespace
+# (bootstrap_ns_id == default_ns_id) setns() to the same namespace fails with
+# EINVAL, breaking post-fs-data at enter_default_mount_ns.
+edit("system/core/init/mount_namespace.cpp",
+     'Result<void> SwitchToMountNamespaceIfNeeded(MountNamespace target_mount_namespace) {\n'
+     '    if (IsRecoveryMode()) {\n'
+     '        // we don\'t have multiple namespaces in recovery mode or if apex is not updatable\n'
+     '        return {};\n'
+     '    }\n'
+     '\n'
+     '    const std::string current_namespace_id = GetMountNamespaceId();\n',
+     'Result<void> SwitchToMountNamespaceIfNeeded(MountNamespace target_mount_namespace) {\n'
+     '    if (IsRecoveryMode()) {\n'
+     '        // we don\'t have multiple namespaces in recovery mode or if apex is not updatable\n'
+     '        return {};\n'
+     '    }\n'
+     '    if (bootstrap_ns_id == default_ns_id) {\n'
+     '        // redroid: single mount namespace, nothing to switch\n'
+     '        return {};\n'
+     '    }\n'
+     '\n'
+     '    const std::string current_namespace_id = GetMountNamespaceId();\n')
+
+# packages/modules/Connectivity/bpf/netd: do not abort netd when eBPF/bpfloader
+# setup fails in a container (netd main already ignores a non-zero return).
+edit("packages/modules/Connectivity/bpf/netd/NetdUpdatable.cpp",
+     '    if (!ret.ok()) {\n'
+     '        LOG(ERROR) << __func__ << ": Failed: " << ret.error().message();\n'
+     '        abort();\n'
+     '    }\n'
+     '    return 0;\n',
+     '    if (!ret.ok()) {\n'
+     '        LOG(ERROR) << __func__ << ": Failed: " << ret.error().message();\n'
+     '        return -1;  // redroid: continue without bpf\n'
+     '    }\n'
+     '    return 0;\n')
+
+# system/core/init: container-safe shutdown paths
+# - never write to /proc/sysrq-trigger (procfs is host-global and a privileged
+#   container writing "i" kills every process on the host)
+edit("system/core/init/reboot_utils.h",
+     '#define PROC_SYSRQ "/proc/sysrq-trigger"',
+     '#define PROC_SYSRQ "/dev/null" // redroid container safety')
+# - never invoke the reboot syscall from the container
+edit("system/core/init/reboot_utils.cpp",
+     'void __attribute__((noreturn)) RebootSystem(unsigned int cmd, const std::string& rebootTarget,\n'
+     '                                            const std::string& reboot_reason) {\n'
+     '    LOG(INFO) << "Reboot ending, jumping to kernel";\n',
+     'void __attribute__((noreturn)) RebootSystem(unsigned int cmd, const std::string& rebootTarget,\n'
+     '                                            const std::string& reboot_reason) {\n'
+     '    LOG(ERROR) << "RebootSystem blocked in redroid container";\n'
+     '    _exit(1);\n'
+     '    LOG(INFO) << "Reboot ending, jumping to kernel";\n')
+# - ignore reboot_on_failure services failing (e.g. boringssl / cgroups)
+edit("system/core/init/service.cpp",
+     '        LOG(ERROR) << "Service " << name_\n'
+     '                   << " has \'reboot_on_failure\' option and failed, shutting down system.";\n'
+     '        trigger_shutdown(*on_failure_reboot_target_);\n',
+     '        LOG(ERROR) << "Service " << name_\n'
+     '                   << " has \'reboot_on_failure\' option and failed; ignoring in container.";\n')
+edit("system/core/init/service.cpp",
+     '    auto reboot_on_failure = make_scope_guard([this] {\n'
+     '        if (on_failure_reboot_target_) {\n'
+     '            trigger_shutdown(*on_failure_reboot_target_);\n'
+     '        }\n'
+     '    });',
+     '    auto reboot_on_failure = make_scope_guard([this] {\n'
+     '        if (on_failure_reboot_target_) {\n'
+     '            LOG(ERROR) << "redroid: ignoring exec reboot_on_failure";\n'
+     '        }\n'
+     '    });',
+     count=2)
+
+# system/core/libprocessgroup: keep setting up cgroup2 when v1 controller
+# mounts fail on a cgroup2-only host kernel (otherwise /sys/fs/cgroup/system
+# is never created and every service fails createProcessGroup with ENOENT).
+edit("system/core/libprocessgroup/setup/cgroup_map_write.cpp",
+     '        if (!SetupCgroup(descriptor)) {\n'
+     '            LOG(ERROR) << "Failed to setup " << name << " cgroup";\n'
+     '            return false;\n'
+     '        }\n',
+     '        if (!SetupCgroup(descriptor)) {\n'
+     '            LOG(ERROR) << "Failed to setup " << name << " cgroup (ignored)";\n'
+     '        } else {\n'
+     '            descriptor.set_mounted(true);\n'
+     '        }\n')
+
 # system/fs/fs_mgr/libfstab/boot_config.cpp: read cmdline from /proc/self/cmdline
 bc = "system/fs/fs_mgr/libfstab/boot_config.cpp"
 s = (ROOT / bc).read_text()
@@ -49,12 +147,17 @@ if "#include <android-base/strings.h>" not in s:
                   "#include <android-base/stringprintf.h>\n#include <android-base/strings.h>\n#include <sched.h>\n", 1)
     (ROOT / fsi).write_text(s)
 edit(fsi,
-     '    CHECKCALL(mkdir("/dev/dm-user", 0755));\n'
-     '    CHECKCALL(mount("devpts", "/dev/pts", "devpts", 0, NULL));',
-     '    CHECKCALL(mkdir("/dev/dm-user", 0755));\n'
+     '    CHECKCALL(mount("devpts", "/dev/pts", "devpts", 0, NULL));\n',
      '    mount("/system/etc", "/etc", "none", MS_BIND, NULL); // cgroup fix\n'
      '    unshare(CLONE_NEWCGROUP);\n'
-     '    CHECKCALL(mount("devpts", "/dev/pts", "devpts", 0, NULL));')
+     '    CHECKCALL(mount("devpts", "/dev/pts", "devpts", 0, NULL));\n')
+# A17 creates /dev/block/loopN in first-stage InitDevices; with no fstab our
+# FirstStageMount is unavailable, so create the parent dirs for apexd-bootstrap.
+edit(fsi,
+     '    mount("/system/etc", "/etc", "none", MS_BIND, NULL); // cgroup fix\n',
+     '    mkdir("/dev/block", 0755);\n'
+     '    mkdir("/dev/block/mapper", 0755);\n'
+     '    mount("/system/etc", "/etc", "none", MS_BIND, NULL); // cgroup fix\n')
 edit(fsi,
      '        LOG(FATAL) << "Init encountered errors starting first stage, aborting";\n',
      '')
@@ -147,9 +250,57 @@ edit(nb,
      '        sleep(20);\n'
      '        return 38;\n'
      '#endif')
+# Shared kernel (containers) may already have BPF programs/maps: do not refuse
+# to load; and if loading fails, still set bpf.progs_loaded=1 so init's
+# wait_for_prop / late-init does not hang forever.
+edit(nb,
+     '        if (progId || errno != ENOENT) {\n'
+     '            ALOGE("bpfGetNextProgId(zero) returned %u (errno %d)", progId, errno);\n'
+     '            return 32;\n'
+     '        }\n',
+     '        if (progId || errno != ENOENT) {\n'
+     '            ALOGW("redroid: existing BPF programs (next=%u errno=%d); continuing",\n'
+     '                  progId, errno);\n'
+     '        }\n')
+edit(nb,
+     '        if (mapId || errno != ENOENT) {\n'
+     '            ALOGE("bpfGetNextMapId(zero) returned %u (errno %d)", mapId, errno);\n'
+     '            return 33;\n'
+     '        }\n',
+     '        if (mapId || errno != ENOENT) {\n'
+     '            ALOGW("redroid: existing BPF maps (next=%u errno=%d); continuing",\n'
+     '                  mapId, errno);\n'
+     '        }\n')
+edit(nb,
+     '    // Normal \'initial\' entry point\n'
+     '    return android::bpf::doLoad(argv, envp);\n'
+     '}\n',
+     '    // Normal \'initial\' entry point\n'
+     '    int ret = android::bpf::doLoad(argv, envp);\n'
+     '    if (ret != 0) {\n'
+     '        ALOGE("redroid: NetBpfLoad failed (%d); forcing bpf.progs_loaded=1", ret);\n'
+     '        SetProperty("bpf.progs_loaded", "1");\n'
+     '        return 0;\n'
+     '    }\n'
+     '    return ret;\n'
+     '}\n')
 edit("packages/modules/Connectivity/service/jni/com_android_server_connectivity_ClatCoordinator.cpp",
      "    if (fatal) abort();\n",
      "    fatal = false;\n    if (fatal) abort();\n")
+# AOSP 15 patch 0002 (ignore nativeSynchronizeKernelRCU error): A17's JNI
+# returns -errno and Java throws; on container kernels without PF_KEY socket
+# system_server's batterystats-handler crashes with errno 97.  Always return 0.
+edit("packages/modules/Connectivity/staticlibs/native/bpfmapjni/com_android_net_module_util_Bpf.cpp",
+     '    const int pfSocket = socket(AF_KEY, SOCK_RAW | SOCK_CLOEXEC, PF_KEY_V2);\n'
+     '    if (pfSocket < 0) return -errno;\n'
+     '    // On Linux close() will always close the fd, any error it returns is a previous pending error.\n'
+     '    if (close(pfSocket)) return -errno;  // in practice cannot fail\n'
+     '    return 0;\n',
+     '    const int pfSocket = socket(AF_KEY, SOCK_RAW | SOCK_CLOEXEC, PF_KEY_V2);\n'
+     '    if (pfSocket < 0) return 0;  // redroid: ignore missing PF_KEY/RCU sync\n'
+     '    // On Linux close() will always close the fd, any error it returns is a previous pending error.\n'
+     '    if (close(pfSocket)) return 0;\n'
+     '    return 0;\n')
 
 # system/netd
 edit("system/netd/server/BandwidthController.cpp",
@@ -192,6 +343,37 @@ edit("system/netd/server/TetherController.cpp",
      '#endif\n'
      '            (void)ret; // HACKED\n'
      '        }')
+
+# system/core/libcutils: AOSP 17 uses a per-boot ashmem node /dev/ashmem<boot_id>.
+# Container hosts expose the plain /dev/ashmem device only, so system_server's
+# ApplicationSharedMemory crashes with ENOENT unless we use /dev/ashmem.
+edit("system/core/libcutils/ashmem-dev.cpp",
+     'static std::string get_ashmem_device_path() {\n'
+     '    static const std::string boot_id_path = "/proc/sys/kernel/random/boot_id";\n'
+     '    std::string boot_id;\n'
+     '    if (!android::base::ReadFileToString(boot_id_path, &boot_id)) {\n'
+     '        ALOGE("Failed to read %s: %m", boot_id_path.c_str());\n'
+     '        return "";\n'
+     '    }\n'
+     '    boot_id = android::base::Trim(boot_id);\n'
+     '\n'
+     '    return "/dev/ashmem" + boot_id;\n'
+     '}\n',
+     'static std::string get_ashmem_device_path() {\n'
+     '    // redroid container: host kernel exposes the plain /dev/ashmem node\n'
+     '    return "/dev/ashmem";\n'
+     '}\n')
+
+# system/netd: do not exit(4) when XFRM netlink is unavailable in the container
+edit("system/netd/server/Controllers.cpp",
+     '    if (!isOk(xStatus)) {\n'
+     '        gLog.error("Failed to initialize XfrmController (%s)", netdutils::toString(xStatus).c_str());\n'
+     '        exit(4);\n'
+     '    };\n',
+     '    if (!isOk(xStatus)) {\n'
+     '        gLog.error("Failed to initialize XfrmController (%s); ignoring in container",\n'
+     '                   netdutils::toString(xStatus).c_str());\n'
+     '    };\n')
 
 # system/vold: ignore project quota error
 edit("system/vold/Utils.cpp",

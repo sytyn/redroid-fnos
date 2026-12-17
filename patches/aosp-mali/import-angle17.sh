@@ -42,6 +42,17 @@ fi
 echo "inject mali userspace..."
 sudo tar --xattrs --numeric-owner -xzf "$MALI" -C "$ROOT/vendor"
 
+# AOSP 17 libbase no longer exports the old Basename(std::string const&)
+# symbol referenced by the A13 libbacktrace/libutilscallstack/libunwindstack.
+# Replace the vendor unwind stack with A17's own system copies.
+for f in libunwindstack.so libutilscallstack.so; do
+  if [ -f "$ROOT/system/lib64/$f" ]; then
+    sudo cp -f "$ROOT/system/lib64/$f" "$ROOT/vendor/lib64/$f"
+    sudo chmod 755 "$ROOT/vendor/lib64/$f"
+  fi
+done
+sudo rm -f "$ROOT/vendor/lib64/libbacktrace.so"
+
 # Use A17's own liblzma for the vendor namespace (A13 libunwindstack needs it).
 sudo mkdir -p "$ROOT/vendor/lib" "$ROOT/vendor/lib64"
 sudo cp -f "$ROOT/system/lib64/liblzma.so" "$ROOT/vendor/lib64/liblzma.so"
@@ -88,6 +99,43 @@ test -e "$ROOT/vendor/lib64/hw/vulkan.rk3588.so"
 test -e "$ROOT/vendor/bin/hw/android.hardware.graphics.allocator-V1-service"
 test -e "$ROOT/vendor/etc/init/mali.rc"
 test -e "$ROOT/vendor/bin/bt-disable.sh"
+
+# Container safety on a shared-kernel redroid host:
+#  - Android init writes "i" to /proc/sysrq-trigger when a reboot_on_failure
+#    service fails (or on shutdown).  /proc is not namespaced for sysrq, so
+#    this kills every process on the host.  Repoint the embedded path to
+#    /dev/null (same string length, NUL padded).
+#  - Drop reboot_on_failure from system/vendor rc files so failed container
+#    services don't trigger a shutdown at all.
+echo "safety patch init sysrq path..."
+sudo python3 - "$ROOT" <<'PY'
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+old = b"/proc/sysrq-trigger"
+new = b"/dev/null" + b"\0" * (len(old) - len(b"/dev/null"))
+for rel in ("init", "system/bin/init"):
+    p = root / rel
+    if not p.exists():
+        continue
+    b = p.read_bytes()
+    n = b.count(old)
+    if n:
+        p.write_bytes(b.replace(old, new))
+    print(f"  {rel}: patched {n} sysrq path(s)")
+n_files = 0
+for base in ("system/etc/init", "vendor/etc/init"):
+    d = root / base
+    if not d.exists():
+        continue
+    for p in d.rglob("*.rc"):
+        lines = p.read_text(errors="replace").splitlines(keepends=True)
+        keep = [ln for ln in lines if "reboot_on_failure" not in ln]
+        if len(keep) != len(lines):
+            p.write_text("".join(keep))
+            n_files += 1
+print(f"  removed reboot_on_failure from {n_files} rc file(s)")
+PY
 
 echo "docker import -> $TAG ..."
 sudo tar --xattrs --numeric-owner -C "$ROOT" -cf - . | sudo docker import \
