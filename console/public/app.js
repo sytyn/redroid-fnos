@@ -71,6 +71,12 @@ function inferFake(ref) {
   return /(?:a-mali|mali-wifi)/i.test(ref);
 }
 
+function inferAngle(ref) {
+  const c = catalogEntry(ref);
+  if (c) return !!c.angle;
+  return /-angle(?:-debug)?$/i.test(ref);
+}
+
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
@@ -129,7 +135,7 @@ function renderList() {
     el.querySelector('.item-name').textContent = it.name;
     el.querySelector('.mini-state').textContent = STATE_TEXT[it.state] || it.state;
     el.querySelector('.item-meta').textContent =
-      `${it.width}×${it.height} · ${it.gpu === 'mali' ? 'Mali' : '软件'} · :${it.port}`;
+      `${it.width}×${it.height} · ${it.angle ? 'ANGLE' : (it.gpu === 'mali' ? 'Mali' : '软件')} · :${it.port}`;
     el.onclick = () => select(it.id);
     el.onkeydown = (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(it.id); }
@@ -169,7 +175,8 @@ function renderDetail() {
   const badges = [];
   if (cat && cat.built) badges.push(['built', '自编译']);
   if (cat && cat.recommended) badges.push(['rec', '推荐']);
-  if (it.gpu === 'mali') badges.push(['mali', 'Mali 渲染']);
+  if (it.angle) badges.push(['angle', 'ANGLE 渲染']);
+  else if (it.gpu === 'mali') badges.push(['mali', 'Mali 渲染']);
   else badges.push(['guest', '软件渲染']);
   if (it.fake) badges.push(['fake', '假外设']);
   if (!ready) badges.push(['missing', '镜像未下载']);
@@ -203,7 +210,7 @@ function renderDetail() {
   const metas = [
     ['分辨率', `${it.width}×${it.height}`],
     ['DPI / 帧率', `${it.dpi} / ${it.fps} fps`],
-    ['渲染模式', it.gpu === 'mali' ? 'Mali 硬件加速' : '软件渲染 (guest)'],
+    ['渲染模式', it.angle ? 'ANGLE (Vulkan / Mali)' : (it.gpu === 'mali' ? 'Mali 硬件加速' : '软件渲染 (guest)')],
     ['假外设', it.fake ? 'WiFi / GPS / 蓝牙 / 蜂窝' : '未启用'],
     ['ADB 端口', String(it.port)],
     ['镜像状态', ready ? `已下载${img && img.size ? ' · ' + img.size : ''}` : '未下载'],
@@ -399,13 +406,15 @@ function applyImageDefaults(forceName) {
   if (!ref || editing) return;
   const cat = catalogEntry(ref);
   $('fGpu').value = cat ? cat.gpu || 'guest' : inferGpu(ref);
+  $('fAngle').checked = cat ? !!cat.angle : inferAngle(ref);
   $('fFake').checked = cat ? !!cat.fake : inferFake(ref);
   if (forceName && !$('fName').dataset.touched) {
     $('fName').value = cat ? (cat.label || ('Android ' + cat.android)) : ref;
   }
   const parts = [];
   if (cat && cat.tagline) parts.push(cat.tagline);
-  if (cat && cat.built) parts.push('自编译镜像，推荐用于 RK3588 / Mali');
+  if (cat && cat.angle) parts.push('ANGLE 模式会附加 --cap-drop=SYS_BOOT 与 use_memfd=false');
+  if (cat && cat.built) parts.push('自编译镜像，适用于 RK3588 / Mali-G610');
   else if (cat) parts.push('官方 / 第三方镜像');
   $('mTip').textContent = parts.join(' · ');
 }
@@ -482,6 +491,7 @@ function openModal(inst) {
     $('fFps').value = inst.fps;
     $('fPort').value = inst.port;
     $('fGpu').value = inst.gpu || 'guest';
+    $('fAngle').checked = !!inst.angle;
     $('fFake').checked = !!inst.fake;
     $('mTip').textContent = '分辨率 / 端口 / 渲染 / 外设修改后需要重启实例生效';
   }
@@ -500,6 +510,7 @@ async function saveModal() {
     width: +$('fW').value, height: +$('fH').value,
     dpi: +$('fDpi').value, fps: +$('fFps').value,
     gpu: $('fGpu').value,
+    angle: $('fAngle').checked,
     fake: $('fFake').checked,
   };
   if ($('fPort').value) body.port = +$('fPort').value;
@@ -548,6 +559,7 @@ function renderImages() {
     const badges = [
       c.built ? '<span class="badge built">自编译</span>' : '',
       c.recommended ? '<span class="badge rec">推荐</span>' : '',
+      c.angle ? '<span class="badge angle">ANGLE</span>' : '',
       c.fake ? '<span class="badge fake">假外设</span>' : '',
       used.has(c.image) ? '<span class="badge inuse">使用中</span>' : '',
     ].join('');

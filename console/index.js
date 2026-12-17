@@ -25,10 +25,19 @@ const ENV = Object.assign({}, process.env, {
 });
 
 const CATALOG = [
-  // 自编译 AOSP 镜像（RK3588 / Mali-G610 + 假 WiFi/蓝牙）：优先展示与推荐。
-  { android: '13', label: 'Android 13 自编译', tagline: 'AOSP 13 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:13.0.0-a-mali-fakewifi-bt', gpu: 'mali', fake: true, built: true, recommended: true, verified: true },
-  { android: '12', label: 'Android 12 自编译', tagline: 'AOSP 12 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:12.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, built: true, verified: true },
-  { android: '11', label: 'Android 11 自编译', tagline: 'AOSP 11 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:11.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, built: true, verified: true },
+  // 最新自编译 ANGLE（Vulkan / Mali-G610）镜像矩阵：优先展示与推荐。
+  { android: '17', label: 'Android 17 ANGLE 自编译', tagline: 'AOSP 17 · ANGLE Vulkan / Mali-G610 · 最新', image: 'redroid/redroid:17.0.0-angle', gpu: 'guest', angle: true, built: true, recommended: true, verified: true },
+  { android: '16', label: 'Android 16 ANGLE 自编译', tagline: 'AOSP 16 · ANGLE Vulkan / Mali-G610', image: 'redroid/redroid:16.0.0-angle', gpu: 'guest', angle: true, built: true, verified: true },
+  { android: '15', label: 'Android 15 ANGLE 自编译', tagline: 'AOSP 15 · ANGLE Vulkan / Mali-G610', image: 'redroid/redroid:15.0.0-angle', gpu: 'guest', angle: true, built: true, verified: true },
+  { android: '14', label: 'Android 14 ANGLE 自编译', tagline: 'AOSP 14 · ANGLE Vulkan / Mali-G610', image: 'redroid/redroid:14.0.0-angle', gpu: 'guest', angle: true, built: true, verified: true },
+  { android: '13', label: 'Android 13 ANGLE 自编译', tagline: 'AOSP 13 · ANGLE Vulkan / Mali-G610', image: 'redroid/redroid:13.0.0-angle', gpu: 'mali', angle: true, built: true, verified: true },
+  { android: '12', label: 'Android 12 ANGLE 自编译', tagline: 'AOSP 12 · ANGLE Vulkan / Mali-G610', image: 'redroid/redroid:12.0.0-angle', gpu: 'mali', angle: true, built: true, verified: true },
+  { android: '11', label: 'Android 11 ANGLE 自编译', tagline: 'AOSP 11 · ANGLE Vulkan / Mali-G610', image: 'redroid/redroid:11.0.0-angle', gpu: 'mali', angle: true, built: true, verified: true },
+  { android: '10', label: 'Android 10 ANGLE 自编译', tagline: 'AOSP 10 · ANGLE Vulkan / Mali-G610 · 无 WiFi/蓝牙', image: 'redroid/redroid:10.0.0-angle', gpu: 'mali', angle: true, built: true, verified: true },
+  // 旧路线：Mali 直出 + 假 WiFi/蓝牙（保留可选）。
+  { android: '13', label: 'Android 13 自编译 (Mali+假 WiFi/蓝牙)', tagline: 'AOSP 13 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:13.0.0-a-mali-fakewifi-bt', gpu: 'mali', fake: true, built: true, verified: true },
+  { android: '12', label: 'Android 12 自编译 (Mali+假 WiFi/蓝牙)', tagline: 'AOSP 12 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:12.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, built: true, verified: true },
+  { android: '11', label: 'Android 11 自编译 (Mali+假 WiFi/蓝牙)', tagline: 'AOSP 11 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:11.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, built: true, verified: true },
   { android: '8.1', label: 'Android 8.1', tagline: '官方 redroid 8.1（软件渲染）', image: 'redroid/redroid:8.1.0-latest', gpu: 'guest', verified: false },
   { android: '9', label: 'Android 9', tagline: '官方 redroid 9（软件渲染）', image: 'redroid/redroid:9.0.0-latest', gpu: 'guest', verified: false },
   { android: '10', label: 'Android 10', tagline: '官方 redroid 10（软件渲染）', image: 'redroid/redroid:10.0.0-latest', gpu: 'guest', verified: true },
@@ -50,6 +59,12 @@ function inferFake(image) {
   const c = catalogEntry(image);
   if (c) return !!c.fake;
   return /(?:a-mali|mali-wifi)/i.test(image);
+}
+
+function inferAngle(image) {
+  const c = catalogEntry(image);
+  if (c) return !!c.angle;
+  return /-angle(?:-debug)?$/i.test(image);
 }
 
 // ---------------------------------------------------------------- utils
@@ -85,12 +100,21 @@ async function loadState() {
   instances = await readJson(INST_FILE, null) || null;
   settings = Object.assign({ singleInstance: true, exposeWss: false }, await readJson(SET_FILE, {}));
   if (!instances) {
+    const mk = (ver, port, gpu, label) => ({
+      id: `android${ver}angle`, name: `Android ${ver} ANGLE 自编译`,
+      image: `redroid/redroid:${ver}.0.0-angle`, gpu, angle: true, fake: false,
+      width: 720, height: 1280, dpi: 320, fps: 60, port,
+      dataDir: path.join(DATA, `android${ver}angle`), container: `redroid-android${ver}angle`,
+    });
     instances = [
-      { id: 'android13', name: 'Android 13 自编译', image: 'redroid/redroid:13.0.0-a-mali-fakewifi-bt', gpu: 'mali', fake: true, width: 1920, height: 1080, dpi: 320, fps: 60, port: 5556, dataDir: path.join(DATA, 'android') },
-      { id: 'android12a', name: 'Android 12 自编译', image: 'redroid/redroid:12.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, width: 1080, height: 1920, dpi: 320, fps: 60, port: 5564, dataDir: path.join(DATA, 'android12a') },
-      { id: 'android11a', name: 'Android 11 自编译', image: 'redroid/redroid:11.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, width: 1080, height: 1920, dpi: 320, fps: 60, port: 5565, dataDir: path.join(DATA, 'android11a') },
-      { id: 'android16', name: 'Android 16', image: 'redroid/redroid:16.0.0_64only-latest', gpu: 'guest', width: 1080, height: 1920, dpi: 320, fps: 30, port: 5572, dataDir: path.join(DATA, 'android16') },
-      { id: 'android10', name: 'Android 10', image: 'redroid/redroid:10.0.0-latest', gpu: 'guest', width: 1080, height: 1920, dpi: 320, fps: 30, port: 5570, dataDir: path.join(DATA, 'android10') },
+      mk('17', 5597, 'guest', 'Android 17 ANGLE'),
+      mk('16', 5592, 'guest', 'Android 16 ANGLE'),
+      mk('15', 5591, 'guest', 'Android 15 ANGLE'),
+      mk('14', 5590, 'guest', 'Android 14 ANGLE'),
+      mk('13', 5586, 'mali', 'Android 13 ANGLE'),
+      mk('12', 5584, 'mali', 'Android 12 ANGLE'),
+      mk('11', 5585, 'mali', 'Android 11 ANGLE'),
+      mk('10', 5587, 'mali', 'Android 10 ANGLE'),
     ];
     await saveInstances();
   }
@@ -98,6 +122,7 @@ async function loadState() {
   for (const i of instances) {
     if (!i.container) { i.container = 'redroid-' + i.id; dirty = true; }
     if (i.fake === undefined) { i.fake = inferFake(i.image); dirty = true; }
+    if (i.angle === undefined) { i.angle = inferAngle(i.image); dirty = true; }
   }
   if (dirty) await saveInstances();
 }
@@ -184,8 +209,13 @@ function withLock(key, fn) {
 function findInst(id) { return instances.find((i) => i.id === id); }
 
 function buildCreateArgs(inst) {
+  const angle = inst.angle !== undefined ? !!inst.angle : inferAngle(inst.image);
   const args = ['create', '--name', inst.container, '--privileged',
     '-p', `${inst.port}:5555`, '-v', `${inst.dataDir}:/data`, '--restart', 'no'];
+  if (angle) {
+    // A17/A16 等 ANGLE 镜像从宿主共享内核启动，禁止容器触发宿主 sysrq 关机。
+    args.push('--cap-drop=SYS_BOOT', '--security-opt', 'label=disable');
+  }
   if (inst.gpu === 'mali') args.push('--device', '/dev/mali0:/dev/mali0');
   if (fs.existsSync('/dev/ashmem')) args.push('--device', '/dev/ashmem:/dev/ashmem');
   args.push(inst.image,
@@ -194,8 +224,8 @@ function buildCreateArgs(inst) {
     'androidboot.redroid_height=' + inst.height,
     'androidboot.redroid_dpi=' + inst.dpi,
     'androidboot.redroid_fps=' + inst.fps,
-    // mali 模式走 dma_heap/ion，memfd 会让 bifrost gralloc 分配失败
-    'androidboot.use_memfd=' + (inst.gpu === 'mali' ? 'false' : 'true'),
+    // mali/ANGLE 模式走 dma_heap/ion，memfd 会让 bifrost gralloc 分配失败
+    'androidboot.use_memfd=' + ((inst.gpu === 'mali' || angle) ? 'false' : 'true'),
     'androidboot.redroid_adbd_bind_eth0=0');
   if (inst.fake) {
     args.push(
@@ -584,6 +614,7 @@ async function api(req, res, route, query) {
     const inst = {
       id, name: b.name || (entry ? entry.label : 'Android ' + id), image: b.image,
       gpu: b.gpu === 'mali' ? 'mali' : (b.gpu === 'guest' ? 'guest' : (entry ? entry.gpu : 'guest')),
+      angle: b.angle !== undefined ? !!b.angle : inferAngle(b.image),
       fake: b.fake !== undefined ? !!b.fake : inferFake(b.image),
       width: +b.width || 1080, height: +b.height || 1920, dpi: +b.dpi || 320, fps: +b.fps || 30,
       port: +port, dataDir: b.dataDir || path.join(DATA, id), container: 'redroid-' + id,
@@ -607,11 +638,11 @@ async function api(req, res, route, query) {
         if (!Number.isInteger(p) || p < 1 || p > 65535) return json(res, 400, { error: 'BAD_PORT', msg: '端口无效' });
         if (instances.some((i) => i.id !== inst.id && i.port === p)) return json(res, 409, { error: 'PORT_USED', msg: '端口已被其它实例占用' });
       }
-      for (const k of ['name', 'width', 'height', 'dpi', 'fps', 'gpu', 'port', 'fake']) {
+      for (const k of ['name', 'width', 'height', 'dpi', 'fps', 'gpu', 'port', 'fake', 'angle']) {
         if (b[k] !== undefined) {
           if (k === 'name') inst.name = String(b[k]);
           else if (k === 'gpu') inst.gpu = b[k] === 'mali' ? 'mali' : 'guest';
-          else if (k === 'fake') inst.fake = !!b[k];
+          else if (k === 'fake' || k === 'angle') inst[k] = !!b[k];
           else inst[k] = +b[k];
         }
       }

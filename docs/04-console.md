@@ -44,7 +44,8 @@ ws-scrcpy 用 Node 16 运行（`node-pty@0.10` 的 ABI），控制台本体用 N
 ```
 image      检查镜像是否存在
 stop-others（单实例模式）停止其它实例
-create     不存在则 docker create（--privileged、端口、/data、mali、ashmem、use_memfd、假外设 cmdline）
+create     不存在则 docker create（--privileged、端口、/data、mali、ashmem、use_memfd、假外设 cmdline；
+           angle 实例额外带 --cap-drop=SYS_BOOT --security-opt label=disable 且 use_memfd=false）
 start      docker start + 1.5s 后校验存活
 wifi       fake 实例执行 fake-wifi-setup.sh：宿主机建 dummy/veth 并移入容器 netns 改名 wlan0、置 UP
 adb        每 2s 执行一次 getprop sys.boot_completed，最多 150 次（300s）
@@ -57,18 +58,18 @@ ready      成功后自动 adb connect 127.0.0.1:<port>
 
 `/path/to/redroid-data/console/`
 
-- `instances.json`：实例数组（id、name、image、分辨率、gpu、port、dataDir、container、fake）
+- `instances.json`：实例数组（id、name、image、分辨率、gpu、angle、port、dataDir、container、fake）
 - `settings.json`：`{ "singleInstance": true, "exposeWss": false }`
 
-首次启动会自动生成 5 个实例（Android 13/12/11 自编译 + Android 16/10 官方），自编译镜像默认带 `fake: true` 与 `gpu: "mali"`。
+首次启动会自动生成 8 个 ANGLE 实例：`android17angle` … `android10angle`（镜像 `redroid/redroid:{17..10}.0.0-angle`，字段 `angle: true`，旧 A13 Mali+假外设镜像仍可在镜像仓库选择）。种子默认 720×1280 / DPI 320 / FPS 60。
 
 ## 前端界面
 
-- 实例列表：运行状态、分辨率/渲染/端口；镜像未下载时有提示。
-- 详情页：画面区（解码器切换、加载/超时提示）、ADB 复制、设备按键/横竖屏控制栏、元数据网格、每 5 秒刷新的设备日志。
-- 镜像仓库弹窗：自编译 11/12/13 置顶（标记自编译/推荐/假外设），官方镜像可拉取，本地镜像可删除（被实例引用时禁止删除）。
+- 实例列表：运行状态、分辨率/渲染/端口（ANGLE 实例显示 `ANGLE` 标识）；镜像未下载时有提示。
+- 详情页：画面区（解码器切换、加载/超时提示）、ADB 复制、设备按键/横竖屏控制栏、元数据网格（ANGLE 显示 `ANGLE (Vulkan / Mali)`）、每 5 秒刷新的设备日志。
+- 镜像仓库弹窗：最新自编译 ANGLE 10–17 置顶（标记自编译/推荐/ANGLE），旧自编译 11/12/13 与官方目录在后，官方镜像可拉取，本地镜像可删除（被实例引用时禁止删除）。
 - 任务卡片：启动/停止/重启/拉取镜像的当前步骤与最近日志，失败时保留红色错误信息。
-- 新建实例默认选本地自编译 Android 13，并自动设置 Mali、假外设与名称。
+- 新建实例默认选本地自编译 Android 17 ANGLE，并自动设置 guest + ANGLE 标记与名称；实例编辑弹窗可勾选 ANGLE 渲染/假外设。
 
 ## 8000 直连开关
 

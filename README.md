@@ -16,9 +16,10 @@
 
 - 实例侧栏显示运行状态、分辨率 / 渲染模式 / 端口，未下载镜像会标出提示。
 - 详情页提供画面区、解码器切换、ADB 命令复制、安卓按键（返回 / 主页 / 任务 / 电源 / 唤醒 / 音量）与横竖屏控制、实例元数据、自动刷新的设备日志。
-- 「镜像仓库」列出镜像目录与本地镜像：自编译 11/12/13 置顶并标记「自编译 / 推荐 / 假外设」，官方镜像可一键拉取，本地闲置镜像可删除；新建实例默认选中自编译 Android 13 并自动带上 Mali + 假外设参数。
-- 启动 / 停止 / 拉取镜像用右下角任务卡片展示步骤与日志；串流黑屏或超时会在画面区提示。
-- 自编译镜像默认：`redroid/redroid:13.0.0-a-mali-fakewifi-bt`（AOSP 13 + Mali + 假 WiFi/蓝牙；`mali.rc` 已修 dma_heap 权限，全新数据目录启动 crash buffer 0）。
+- 「镜像仓库」列出镜像目录与本地镜像：最新自编译 ANGLE 矩阵（Android 17/16/15/14/13/12/11/10 的 `redroid/redroid:*.0.0-angle`）置顶并标记「自编译 / 推荐 / ANGLE」，官方镜像可一键拉取，本地闲置镜像可删除。
+- 新建实例默认选中 `redroid/redroid:17.0.0-angle`（AOSP 17 + ANGLE Vulkan / Mali-G610），自动带 `--cap-drop=SYS_BOOT`、`--security-opt label=disable`、`use_memfd=false`；旧的 A13 Mali + 假 WiFi/蓝牙镜像保留在目录下方可选。
+- 首次启动自动生成 Android 10–17 ANGLE 八个实例；启动 / 停止 / 拉取镜像用右下角任务卡片展示步骤与日志；串流黑屏或超时会在画面区提示。
+- 已实测 Android 17 全新 `/data` 启动：`sys.boot_completed=1`、`ro.hardware.egl=angle`、`GLES: ANGLE (ARM, Vulkan 1.3.231 (Mali-G610), Mali-G610-18.0.0)`、`logcat -b crash` 0 行、tombstones 0 个、QuickstepLauncher 获焦。
 
 ## 成品镜像（测试机 docker images）
 | 镜像 | 大小 | 说明 |

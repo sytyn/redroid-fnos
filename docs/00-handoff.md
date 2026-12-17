@@ -2,7 +2,7 @@
 
 > 最后更新：2026-12-17
 > 仓库位置：`REPO_DIR`
-> 当前分支：`main`（界面 + 自编译镜像主线；`angle-matrix` 等分支保留 ANGLE 实验）
+> 当前分支：`main`（界面主线；镜像使用 `angle-matrix` 分支产出的 Android 10–17 ANGLE 自编译矩阵）
 
 ## 当前状态（已验证）
 
@@ -13,8 +13,9 @@
 | 应用 | `redroid` 已安装、运行中，入口 `/app/redroid`（网关） |
 | 控制台镜像 | `redroid-console:1`（Node20 + adb + iproute2/util-linux + ws-scrcpy Node16）；2026-12-17 已重建新版 UI |
 | 控制台 UI | 新布局（实例侧栏 / 画面区 / 设备控制栏 / 元数据 / 日志）、镜像仓库（拉取/删除）、任务进度卡片；已部署 fnOS |
-| 自编译默认镜像 | `redroid/redroid:13.0.0-a-mali-fakewifi-bt`（AOSP13 + Mali + 假 WiFi/蓝牙），镜像内 `mali.rc` 已修 dma_heap 0666 |
-| 实例 `android13aosp` | 运行中（端口 5557），使用上述自编译镜像；全新数据目录实测 crash 0、WiFi enabled、BT ON、GLES Mali-G610 |
+| 自编译默认镜像 | 最新 ANGLE 矩阵：`redroid/redroid:{17,16,15,14,13,12,11,10}.0.0-angle`（AOSP + ANGLE Vulkan / Mali-G610；旧 `13.0.0-a-mali-fakewifi-bt` 目录保留） |
+| 实例 `android17angle` | 运行中（端口 5597），使用 `redroid/redroid:17.0.0-angle`；全新 `/data/android17angle` 实测 boot=1、ANGLE Mali-G610 3.2、crash 0、tombstones 0、launcher 获焦 |
+| 控制台实例 | 8 个 ANGLE 实例（android17angle … android10angle，端口 5597/5592/5591/5590/5586/5584/5585/5587）；原手工测试容器已删除，原数据目录保留 |
 | ashmem | `ashmem_linux.ko` 已编译加载，`/dev/ashmem` 存在，开机自动加载 |
 | 串流 | ws-scrcpy `127.0.0.1:18000`，控制台 `/s/` 反代；8000 直连默认关 |
 | Android 16 | 已验证 `sys.boot_completed=1`，需要 `/dev/ashmem` |
@@ -26,6 +27,12 @@
 > 网络恢复后可直接重新 `docker build`。
 > 另外注意：实际容器数据目录仍是 `/data/...`（宿主机 `/data`，因为 `docker -v` 由宿主 daemon 解释），
 > `/path/to/redroid-data` 下的同名目录是旧/空副本；备份前先确认 `docker inspect` 的 Mounts。
+>
+> 2026-12-17 晚：控制台又切换为最新 ANGLE 矩阵（Android 10–17 angle），`instances.json` 已替换为 8 个
+> `androidXXangle` 实例（备份 `instances.json.bak-angle-20261217`）；`console/index.js` 新增 `angle` 字段，
+> 启动 ANGLE 实例会带 `--cap-drop=SYS_BOOT --security-opt label=disable` 与 `use_memfd=false`。
+> 原手工容器 `redroid-a17/a16/a15/a14/a13-angle/a12-angle/a11-angle/a10-angle` 与旧 `redroid-android13aosp` 已 rm，
+> 数据仍在 `/path/to/redroid-work/...`、`/data/android13aosp`。
 
 ## 服务器上的固定路径
 
