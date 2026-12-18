@@ -41,21 +41,23 @@ Tested on fnOS (Orange Pi 5 Plus, kernel 6.18, Mali CSF driver `/dev/mali0`).
 
 ## Images
 
-| Tag | Android | Renderer | Notes |
+| Tag | Android | Renderer | GPU mode |
 |---|---|---|---|
-| `17.0.0-angle` | Android 17 | ANGLE (Vulkan / Mali-G610) | Recommended, tested (crash 0) |
-| `16.0.0-angle` | Android 16 | ANGLE (Vulkan / Mali-G610) | |
-| `15.0.0-angle` | Android 15 | ANGLE (Vulkan / Mali-G610) | |
-| `14.0.0-angle` | Android 14 | ANGLE (Vulkan / Mali-G610) | |
-| `13.0.0-angle` | Android 13 | ANGLE (Vulkan / Mali-G610) | |
-| `12.0.0-angle` | Android 12 | ANGLE (Vulkan / Mali-G610) | |
-| `11.0.0-angle` | Android 11 | ANGLE (Vulkan / Mali-G610) | |
-| `10.0.0-angle` | Android 10 | ANGLE (Vulkan / Mali-G610) | No WiFi/Bluetooth stack |
+| `17.0.0-angle` | Android 17 | ANGLE (Vulkan / Mali-G610) | `guest` |
+| `16.0.0-angle` | Android 16 | ANGLE (Vulkan / Mali-G610) | `guest` |
+| `15.0.0-angle` | Android 15 | ANGLE (Vulkan / Mali-G610) | `guest` |
+| `14.0.0-angle` | Android 14 | ANGLE (Vulkan / Mali-G610) | `guest` |
+| `13.0.0-angle` | Android 13 | ANGLE (Vulkan / Mali-G610) | `mali` |
+| `12.0.0-angle` | Android 12 | ANGLE (Vulkan / Mali-G610) | `mali` |
+| `11.0.0-angle` | Android 11 | ANGLE (Vulkan / Mali-G610) | `mali` |
+| `10.0.0-angle` | Android 10 | ANGLE (Vulkan / Mali-G610) | `mali` |
 
 - Architecture: **linux/arm64** only.
 - All images use ANGLE (`ro.hardware.egl=angle`, `ro.hardware.vulkan=rk3588`) on top of the
   Mali-G610 Vulkan driver.
 - Default resolution: 720×1280 @ 320 dpi (can be overridden with `androidboot.redroid_*`).
+- `17.0.0-angle` is the version verified on fnOS (Android 17, full fresh `/data` boot:
+  `sys.boot_completed=1`, ANGLE Mali-G610, zero crash logcat lines and tombstones, launcher focused).
 
 ## Requirements
 
@@ -100,6 +102,8 @@ adb -s 127.0.0.1:5597 shell dumpsys SurfaceFlinger | grep GLES
   triggering a host poweroff/reboot (especially on Android 15–17).
 - Android 10–13 angle containers use `androidboot.redroid_gpu_mode=mali`; Android 14–17 use `guest`.
   The console built for fnOS sets these flags automatically.
+- None of these ANGLE images include the old fake WiFi/Bluetooth/GNSS userspace stack
+  (that was only in the previous `*-a-mali-wifi-bt` images); Android's normal network stack still works via container networking.
 - These images are intended for **RK3588 / fnOS** hardware; on other GPUs the ANGLE Vulkan backend
   will not work.
 - No Google Play / GApps included.
