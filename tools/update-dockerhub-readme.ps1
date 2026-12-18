@@ -32,7 +32,9 @@ $ErrorActionPreference = 'Stop'
 function Get-Token {
   if ($env:DOCKER_HUB_PAT) { return $env:DOCKER_HUB_PAT.Trim() }
   if (Test-Path -LiteralPath $TokenFile) {
-    $sec = Get-Content -LiteralPath $TokenFile -Raw | ConvertTo-SecureString
+    $raw = (Get-Content -LiteralPath $TokenFile -Raw).Trim()
+    if (-not $raw) { throw "DPAPI 文件为空：$TokenFile（请重新用 Read-Host -AsSecureString 写入）" }
+    $sec = ConvertTo-SecureString $raw
     $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
     try { return [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr).Trim() }
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
