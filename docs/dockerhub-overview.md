@@ -45,7 +45,7 @@ covering **Android 10 through Android 17**, with hardware rendering through
 
 Each image is built from AOSP + redroid patches with the Mali-G610 graphics userspace
 and ANGLE injected. They are produced for and used by the fnOS redroid console
-project ([redroid-fnos](https://github.com/)), verified on an Orange Pi 5 Plus running fnOS.
+project ([redroid-fnos](https://github.com/sytyn/redroid-fnos)), verified on an Orange Pi 5 Plus running fnOS.
 
 - **Renderer:** ANGLE over Vulkan (Mali-G610); `ro.hardware.egl=angle`, `ro.hardware.vulkan=rk3588`
 - **Architecture:** `linux/arm64` only — no `amd64`, no `armv7`, no 32-bit-only image
