@@ -49,6 +49,14 @@ if (-not $m.Success) { throw "在 $DocPath 中找不到 ```markdown 代码块" }
 $readme = $m.Groups[1].Value.Replace("`r`n", "`n")
 
 $token = Get-Token
+$username = ($Repository -split '/')[0]
+$authBody = @{ identifier = $username; secret = $token } | ConvertTo-Json
+$auth = Invoke-RestMethod -Method Post -Uri 'https://hub.docker.com/v2/auth/token' `
+  -Body ([Text.Encoding]::UTF8.GetBytes($authBody)) `
+  -ContentType 'application/json; charset=utf-8'
+$accessToken = $auth.access_token
+if (-not $accessToken) { throw 'Docker Hub 未返回 access_token' }
+
 $body = @{
   description      = $Description
   full_description = $readme
@@ -57,7 +65,7 @@ $body = @{
 $uri = "https://hub.docker.com/v2/repositories/$Repository/"
 if ($PSCmdlet.ShouldProcess($uri, 'PATCH Docker Hub repository description')) {
   $res = Invoke-RestMethod -Method Patch -Uri $uri -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
-    -Headers @{ Authorization = "Bearer $token" } `
+    -Headers @{ Authorization = "Bearer $accessToken" } `
     -ContentType 'application/json; charset=utf-8'
   Write-Host "已更新 $Repository"
   Write-Host ("  描述: " + $res.description)
