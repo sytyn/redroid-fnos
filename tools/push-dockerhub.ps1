@@ -4,7 +4,10 @@ param(
   [string]$Nas = 'user@FNOS_HOST',
   [string]$WorkDir = (Join-Path $env:TEMP 'redroid-push'),
   [switch]$AllAngle,
-  [switch]$KeepTar
+  [switch]$KeepTar,
+  [switch]$ReuseLocal,
+  [int]$PushRetries = 6,
+  [int]$RetryDelaySec = 10
 )
 
 # Push self-built redroid images from the fnOS NAS to Docker Hub using the
@@ -26,18 +29,37 @@ foreach ($tag in $Tags) {
   $src = "redroid/redroid:$tag"
   $dst = "${Repo}:$tag"
   $tgz = Join-Path $WorkDir ("redroid-" + ($tag -replace '[:/]', '_') + '.tar.gz')
-  Write-Host "==> [$tag] exporting $src from $Nas"
-  if (Test-Path $tgz) { Remove-Item $tgz -Force }
-  cmd /c "ssh $Nas ""sudo docker save $src | gzip -1"" > ""$tgz"""
-  if ($LASTEXITCODE -ne 0) { throw "export failed for $src (exit $LASTEXITCODE)" }
-  Write-Host "==> [$tag] loading $([math]::Round((Get-Item $tgz).Length / 1MB, 1)) MB into Windows Docker"
-  docker load -i $tgz
-  if ($LASTEXITCODE -ne 0) { throw "docker load failed for $src" }
+  $needLoad = $true
+  if ($ReuseLocal) {
+    docker image inspect $src *> $null
+    if ($LASTEXITCODE -eq 0) {
+      $needLoad = $false
+      Write-Host "==> [$tag] using local image $src (skip export/load)"
+    }
+  }
+  if ($needLoad) {
+    Write-Host "==> [$tag] exporting $src from $Nas"
+    if (Test-Path $tgz) { Remove-Item $tgz -Force }
+    cmd /c "ssh $Nas ""sudo docker save $src | gzip -1"" > ""$tgz"""
+    if ($LASTEXITCODE -ne 0) { throw "export failed for $src (exit $LASTEXITCODE)" }
+    Write-Host "==> [$tag] loading $([math]::Round((Get-Item $tgz).Length / 1MB, 1)) MB into Windows Docker"
+    docker load -i $tgz
+    if ($LASTEXITCODE -ne 0) { throw "docker load failed for $src" }
+  }
   docker tag $src $dst
   if ($LASTEXITCODE -ne 0) { throw "docker tag failed: $src -> $dst" }
-  Write-Host "==> [$tag] pushing $dst"
-  docker push $dst
-  if ($LASTEXITCODE -ne 0) { throw "docker push failed for $dst" }
-  if (-not $KeepTar) { Remove-Item $tgz -Force }
+  $pushed = $false
+  for ($attempt = 1; $attempt -le $PushRetries; $attempt++) {
+    Write-Host "==> [$tag] pushing $dst (attempt $attempt/$PushRetries)"
+    docker push $dst
+    if ($LASTEXITCODE -eq 0) { $pushed = $true; break }
+    if ($attempt -lt $PushRetries) {
+      $delay = [Math]::Min($RetryDelaySec * $attempt, 60)
+      Write-Host "==> [$tag] push failed (exit $LASTEXITCODE), retry in $delay s..."
+      Start-Sleep -Seconds $delay
+    }
+  }
+  if (-not $pushed) { throw "docker push failed for $dst after $PushRetries attempts" }
+  if (-not $KeepTar -and (Test-Path $tgz)) { Remove-Item $tgz -Force }
   Write-Host "==> [$tag] done: $dst"
 }
