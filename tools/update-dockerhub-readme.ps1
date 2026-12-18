@@ -24,7 +24,7 @@ param(
   [string]$Repository = 'sytyn/redroid',
   [string]$DocPath = '',
   [string]$TokenFile = (Join-Path $env:USERPROFILE '.docker\hub-pat.dpapi'),
-  [string]$Description = 'Self-built Android 10-17 ANGLE (Vulkan/Mali-G610) redroid images for RK3588 / fnOS'
+  [string]$Description = 'Android 10-17 ANGLE redroid (arm64, RK3588/fnOS) · 安卓10-17 ANGLE 镜像'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,9 +44,9 @@ function Get-Token {
 }
 
 $doc = Get-Content -LiteralPath $DocPath -Raw -Encoding UTF8
-$m = [regex]::Match($doc, '(?s)```markdown\r?\n(.*?)\r?\n```')
-if (-not $m.Success) { throw "在 $DocPath 中找不到 ```markdown 代码块" }
-$readme = $m.Groups[1].Value.Replace("`r`n", "`n")
+$m = [regex]::Match($doc, '(?s)<!-- DOCKERHUB-README:START -->\r?\n(.*?)\r?\n<!-- DOCKERHUB-README:END -->')
+if (-not $m.Success) { throw "在 $DocPath 中找不到 DOCKERHUB-README 标记区间" }
+$readme = $m.Groups[1].Value.Trim().Replace("`r`n", "`n")
 
 $token = Get-Token
 $username = ($Repository -split '/')[0]
