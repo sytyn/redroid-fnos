@@ -22,12 +22,13 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
   [string]$Repository = 'sytyn/redroid',
-  [string]$DocPath = (Join-Path $PSScriptRoot '..\docs\dockerhub-overview.md'),
+  [string]$DocPath = '',
   [string]$TokenFile = (Join-Path $env:USERPROFILE '.docker\hub-pat.dpapi'),
   [string]$Description = 'Self-built Android 10-17 ANGLE (Vulkan/Mali-G610) redroid images for RK3588 / fnOS'
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $DocPath) { $DocPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..\docs\dockerhub-overview.md' }
 
 function Get-Token {
   if ($env:DOCKER_HUB_PAT) { return $env:DOCKER_HUB_PAT.Trim() }
