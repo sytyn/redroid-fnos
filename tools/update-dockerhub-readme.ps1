@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
   使用 Docker Hub PAT 更新 sytyn/redroid 的仓库说明（README）。
