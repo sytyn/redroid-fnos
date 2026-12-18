@@ -4,6 +4,10 @@
 自带 Mali GPU 图形栈 + 假外设（GNSS/WiFi/BLE/蜂窝），让依赖 WiFi/GPS 的应用
 （如 mock-location 类）正常工作。三个成品镜像：仅 64 位、32 位兼容、32 位兼容 + Google Play。
 
+> **占位符说明**：仓库中的内网 IP、SSH 用户名、本机/构建机/NAS 路径均已移除并替换为占位符：
+> `FNOS_HOST`、`BUILD_HOST`、`VENDOR_BUILD_HOST`、`REPO_DIR`、`BACKUP_DIR` 和 `/path/to/...`。
+> 运行脚本前请替换为你自己的环境；部分脚本支持通过 `FNOS_HOST` / `FNOS_SSH_HOST` 环境变量配置连接目标。
+
 ## 组件与地址
 | 角色 | 地址 | 说明 |
 |---|---|---|
@@ -28,6 +32,8 @@
 镜像保存在 fnOS NAS 上，Windows Docker Desktop 的登录态可以直接用来推送（注意 Windows 默认是 amd64，不能直接运行 arm64 镜像，但可以 load / tag / push）：
 
 ```powershell
+$env:FNOS_SSH_HOST = 'user@your-fnos-host'   # 也可用 -Nas 参数指定
+
 # 默认推送 17.0.0-angle 为 sytyn/redroid:17.0.0-angle（自动从 NAS docker save 流式 gzip 传到本机）
 .\tools\push-dockerhub.ps1
 

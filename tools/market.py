@@ -2,12 +2,13 @@
 # -*- coding: utf-8 -*-
 """A 股盘面快照：指数 + 涨跌家数广度 + 自选股 + 板块领涨领跌。
 数据源：腾讯行情(qt.gtimg.cn, GBK) + 东财 push2。公开免费接口，无需密钥。
-东财接口若本机网络被重置(ECONNRESET)，自动改经 F 桥(fnOS) 转发：
-  ssh user@FNOS_HOST "curl -s '<url>'"
+东财接口若本机网络被重置(ECONNRESET)，自动改经 F 桥(fnOS) 转发（需设置 FNOS_SSH_HOST）：
+  ssh user@your-fnos-host "curl -s '<url>'"
 用法: python market.py                 # 默认大盘+自选+板块
       python market.py 600519 002594   # 临时指定个股
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -19,7 +20,7 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
       "Connection": "close"}
 
 SSH_BRIDGE = ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes",
-              "user@FNOS_HOST"]
+              os.environ.get("FNOS_SSH_HOST", "user@your-fnos-host")]
 
 INDEXES = [("sh000001", "上证指数"), ("sz399001", "深证成指"), ("sz399006", "创业板指"),
            ("sh000688", "科创50"), ("sh000300", "沪深300")]

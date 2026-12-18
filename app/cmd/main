@@ -2,7 +2,7 @@
 # 由 fnOS 以 root 调用：start / stop / status
 NAME=redroid-console
 IMAGE=redroid-console:1
-DATA=/path/to/redroid-data
+DATA="${REDROID_DATA_DIR:-/path/to/redroid-data}"
 TARGET="${TRIM_APPDEST:-/path/to/redroid-app/target}"
 
 is_running() {

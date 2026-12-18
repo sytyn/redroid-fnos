@@ -10,7 +10,7 @@
 # so old tars still produce a bootable image.
 set -euo pipefail
 
-HOST=${FNOS_HOST:-user@FNOS_HOST}
+HOST=${FNOS_HOST:?set FNOS_HOST, e.g. user@your-fnos-host}
 SYS=${1:?usage: repack-redroid13.sh system.tgz vendor.tgz [tag]}
 VEN=${2:?usage: repack-redroid13.sh system.tgz vendor.tgz [tag]}
 TAG=${3:-redroid/redroid:13.0.0-sytyn}

@@ -1,7 +1,7 @@
 param(
   [string[]]$Tags = @('17.0.0-angle'),
   [string]$Repo = 'sytyn/redroid',
-  [string]$Nas = 'user@FNOS_HOST',
+  [string]$Nas = $env:FNOS_SSH_HOST,
   [string]$WorkDir = (Join-Path $env:TEMP 'redroid-push'),
   [switch]$AllAngle,
   [switch]$KeepTar,
@@ -20,6 +20,9 @@ param(
 #   .\tools\push-dockerhub.ps1 -Repo sytyn/redroid-fnos -Tags 17.0.0-angle
 
 $ErrorActionPreference = 'Stop'
+if (-not $Nas) {
+  throw 'Set FNOS_SSH_HOST or pass -Nas, e.g. user@your-fnos-host'
+}
 if ($AllAngle) {
   $Tags = @('17.0.0-angle','16.0.0-angle','15.0.0-angle','14.0.0-angle','13.0.0-angle','12.0.0-angle','11.0.0-angle','10.0.0-angle')
 }
