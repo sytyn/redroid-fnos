@@ -6,7 +6,8 @@ param(
   [switch]$AllAngle,
   [switch]$KeepTar,
   [switch]$ReuseLocal,
-  [int]$PushRetries = 6,
+  [switch]$ContinueOnError,
+  [int]$PushRetries = 10,
   [int]$RetryDelaySec = 10
 )
 
@@ -25,41 +26,54 @@ if ($AllAngle) {
 if (-not $Tags) { throw 'No tags specified' }
 New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
 
+$failedTags = @()
 foreach ($tag in $Tags) {
-  $src = "redroid/redroid:$tag"
-  $dst = "${Repo}:$tag"
-  $tgz = Join-Path $WorkDir ("redroid-" + ($tag -replace '[:/]', '_') + '.tar.gz')
-  $needLoad = $true
-  if ($ReuseLocal) {
-    docker image inspect $src *> $null
-    if ($LASTEXITCODE -eq 0) {
-      $needLoad = $false
-      Write-Host "==> [$tag] using local image $src (skip export/load)"
+  try {
+    $src = "redroid/redroid:$tag"
+    $dst = "${Repo}:$tag"
+    $tgz = Join-Path $WorkDir ("redroid-" + ($tag -replace '[:/]', '_') + '.tar.gz')
+    $needLoad = $true
+    if ($ReuseLocal) {
+      docker image inspect $src *> $null
+      if ($LASTEXITCODE -eq 0) {
+        $needLoad = $false
+        Write-Host "==> [$tag] using local image $src (skip export/load)"
+      }
     }
-  }
-  if ($needLoad) {
-    Write-Host "==> [$tag] exporting $src from $Nas"
-    if (Test-Path $tgz) { Remove-Item $tgz -Force }
-    cmd /c "ssh $Nas ""sudo docker save $src | gzip -1"" > ""$tgz"""
-    if ($LASTEXITCODE -ne 0) { throw "export failed for $src (exit $LASTEXITCODE)" }
-    Write-Host "==> [$tag] loading $([math]::Round((Get-Item $tgz).Length / 1MB, 1)) MB into Windows Docker"
-    docker load -i $tgz
-    if ($LASTEXITCODE -ne 0) { throw "docker load failed for $src" }
-  }
-  docker tag $src $dst
-  if ($LASTEXITCODE -ne 0) { throw "docker tag failed: $src -> $dst" }
-  $pushed = $false
-  for ($attempt = 1; $attempt -le $PushRetries; $attempt++) {
-    Write-Host "==> [$tag] pushing $dst (attempt $attempt/$PushRetries)"
-    docker push $dst
-    if ($LASTEXITCODE -eq 0) { $pushed = $true; break }
-    if ($attempt -lt $PushRetries) {
-      $delay = [Math]::Min($RetryDelaySec * $attempt, 60)
-      Write-Host "==> [$tag] push failed (exit $LASTEXITCODE), retry in $delay s..."
-      Start-Sleep -Seconds $delay
+    if ($needLoad) {
+      Write-Host "==> [$tag] exporting $src from $Nas"
+      if (Test-Path $tgz) { Remove-Item $tgz -Force }
+      cmd /c "ssh $Nas ""sudo docker save $src | gzip -1"" > ""$tgz"""
+      if ($LASTEXITCODE -ne 0) { throw "export failed for $src (exit $LASTEXITCODE)" }
+      Write-Host "==> [$tag] loading $([math]::Round((Get-Item $tgz).Length / 1MB, 1)) MB into Windows Docker"
+      docker load -i $tgz
+      if ($LASTEXITCODE -ne 0) { throw "docker load failed for $src" }
     }
+    docker tag $src $dst
+    if ($LASTEXITCODE -ne 0) { throw "docker tag failed: $src -> $dst" }
+    $pushed = $false
+    for ($attempt = 1; $attempt -le $PushRetries; $attempt++) {
+      Write-Host "==> [$tag] pushing $dst (attempt $attempt/$PushRetries)"
+      $pushOut = docker push $dst 2>&1
+      $pushExit = $LASTEXITCODE
+      $pushOut | Where-Object { $_ -notmatch ': Waiting$' } | ForEach-Object { Write-Host $_ }
+      if ($pushExit -eq 0) { $pushed = $true; break }
+      if ($attempt -lt $PushRetries) {
+        $delay = [Math]::Min($RetryDelaySec * $attempt, 60)
+        Write-Host "==> [$tag] push failed (exit $pushExit), retry in $delay s..."
+        Start-Sleep -Seconds $delay
+      }
+    }
+    if (-not $pushed) { throw "docker push failed for $dst after $PushRetries attempts" }
+    if (-not $KeepTar -and (Test-Path $tgz)) { Remove-Item $tgz -Force }
+    Write-Host "==> [$tag] done: $dst"
+  } catch {
+    Write-Host "==> [$tag] ERROR: $_"
+    $failedTags += $tag
+    if (-not $ContinueOnError) { throw }
   }
-  if (-not $pushed) { throw "docker push failed for $dst after $PushRetries attempts" }
-  if (-not $KeepTar -and (Test-Path $tgz)) { Remove-Item $tgz -Force }
-  Write-Host "==> [$tag] done: $dst"
+}
+if ($failedTags.Count -gt 0) {
+  Write-Host "==> FAILED TAGS: $($failedTags -join ', ')"
+  exit 1
 }
