@@ -34,21 +34,6 @@ const CATALOG = [
   { android: '12', label: 'Android 12 ANGLE 自编译', tagline: 'AOSP 12 · ANGLE Vulkan / Mali-G610', image: 'redroid/redroid:12.0.0-angle', gpu: 'mali', angle: true, built: true, verified: true },
   { android: '11', label: 'Android 11 ANGLE 自编译', tagline: 'AOSP 11 · ANGLE Vulkan / Mali-G610', image: 'redroid/redroid:11.0.0-angle', gpu: 'mali', angle: true, built: true, verified: true },
   { android: '10', label: 'Android 10 ANGLE 自编译', tagline: 'AOSP 10 · ANGLE Vulkan / Mali-G610 · 无 WiFi/蓝牙', image: 'redroid/redroid:10.0.0-angle', gpu: 'mali', angle: true, built: true, verified: true },
-  // 旧路线：Mali 直出 + 假 WiFi/蓝牙（保留可选）。
-  { android: '13', label: 'Android 13 自编译 (Mali+假 WiFi/蓝牙)', tagline: 'AOSP 13 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:13.0.0-a-mali-fakewifi-bt', gpu: 'mali', fake: true, built: true, verified: true },
-  { android: '12', label: 'Android 12 自编译 (Mali+假 WiFi/蓝牙)', tagline: 'AOSP 12 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:12.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, built: true, verified: true },
-  { android: '11', label: 'Android 11 自编译 (Mali+假 WiFi/蓝牙)', tagline: 'AOSP 11 · Mali 硬件加速 · 假 WiFi / 蓝牙', image: 'redroid/redroid:11.0.0-a-mali-wifi-bt', gpu: 'mali', fake: true, built: true, verified: true },
-  { android: '8.1', label: 'Android 8.1', tagline: '官方 redroid 8.1（软件渲染）', image: 'redroid/redroid:8.1.0-latest', gpu: 'guest', verified: false },
-  { android: '9', label: 'Android 9', tagline: '官方 redroid 9（软件渲染）', image: 'redroid/redroid:9.0.0-latest', gpu: 'guest', verified: false },
-  { android: '10', label: 'Android 10', tagline: '官方 redroid 10（软件渲染）', image: 'redroid/redroid:10.0.0-latest', gpu: 'guest', verified: true },
-  { android: '11', label: 'Android 11 官方', tagline: '官方 redroid 11（软件渲染）', image: 'redroid/redroid:11.0.0-latest', gpu: 'guest', verified: false },
-  { android: '12', label: 'Android 12 官方', tagline: '官方 redroid 12（软件渲染）', image: 'redroid/redroid:12.0.0_64only-latest', gpu: 'guest', verified: true },
-  { android: '12', label: 'Android 12 RK3588', tagline: '第三方 RK3588 Mali 镜像', image: 'iceblacktea/redroid-arm64:12.0.0-250116', gpu: 'mali', verified: true },
-  { android: '13', label: 'Android 13 官方', tagline: '官方 redroid 13（软件渲染）', image: 'redroid/redroid:13.0.0-latest', gpu: 'guest', verified: false },
-  { android: '13', label: 'Android 13 RK3588', tagline: '第三方 RK3588 / LineageOS 20 镜像', image: 'cnflysky/redroid-rk3588:lineage-20', gpu: 'mali', verified: true },
-  { android: '14', label: 'Android 14', tagline: '官方 redroid 14（软件渲染）', image: 'redroid/redroid:14.0.0_64only-latest', gpu: 'guest', verified: true },
-  { android: '15', label: 'Android 15', tagline: '官方 redroid 15（软件渲染）', image: 'redroid/redroid:15.0.0_64only-latest', gpu: 'guest', verified: true },
-  { android: '16', label: 'Android 16', tagline: '官方 redroid 16（软件渲染）', image: 'redroid/redroid:16.0.0_64only-latest', gpu: 'guest', verified: true },
 ];
 
 function catalogEntry(image) {
@@ -100,21 +85,21 @@ async function loadState() {
   instances = await readJson(INST_FILE, null) || null;
   settings = Object.assign({ singleInstance: true, exposeWss: false }, await readJson(SET_FILE, {}));
   if (!instances) {
-    const mk = (ver, port, gpu, label) => ({
-      id: `android${ver}angle`, name: `Android ${ver} ANGLE 自编译`,
+    const mk = (ver, port, gpu) => ({
+      id: `android${ver}angle`, name: `Android ${ver} ANGLE`,
       image: `redroid/redroid:${ver}.0.0-angle`, gpu, angle: true, fake: false,
       width: 720, height: 1280, dpi: 320, fps: 60, port,
       dataDir: path.join(DATA, `android${ver}angle`), container: `redroid-android${ver}angle`,
     });
     instances = [
-      mk('17', 5597, 'guest', 'Android 17 ANGLE'),
-      mk('16', 5592, 'guest', 'Android 16 ANGLE'),
-      mk('15', 5591, 'guest', 'Android 15 ANGLE'),
-      mk('14', 5590, 'guest', 'Android 14 ANGLE'),
-      mk('13', 5586, 'mali', 'Android 13 ANGLE'),
-      mk('12', 5584, 'mali', 'Android 12 ANGLE'),
-      mk('11', 5585, 'mali', 'Android 11 ANGLE'),
-      mk('10', 5587, 'mali', 'Android 10 ANGLE'),
+      mk('17', 5597, 'guest'),
+      mk('16', 5592, 'guest'),
+      mk('15', 5591, 'guest'),
+      mk('14', 5590, 'guest'),
+      mk('13', 5586, 'mali'),
+      mk('12', 5584, 'mali'),
+      mk('11', 5585, 'mali'),
+      mk('10', 5587, 'mali'),
     ];
     await saveInstances();
   }

@@ -84,16 +84,17 @@ async function refresh() {
     state = await req('/state');
   } catch (e) {
     $('sysline').textContent = '控制台不可用：' + e.message;
+    setConn(false);
+    $('sysConn').textContent = '离线';
     refreshing = false;
     return;
   } finally {
     refreshing = false;
   }
 
+  renderSystem(state.system);
   $('sysline').textContent =
-    `${state.system.arch} · ${state.system.cpus} 核 · 内存 ${fmtBytes(state.system.memFree)} / ${fmtBytes(state.system.memTotal)}` +
-    ` · 磁盘 ${fmtBytes(state.system.diskFree)} / ${fmtBytes(state.system.diskTotal)}` +
-    (state.system.mali ? ' · Mali' : '');
+    `${state.system.arch} · ${state.system.cpus} 核 · 更新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`;
 
   $('chkSingle').checked = !!state.settings.singleInstance;
   $('chkExpose').checked = !!state.settings.exposeWss;
@@ -111,6 +112,34 @@ async function refresh() {
   renderDetail();
   if (imageModalOpen) renderImages();
   if (shouldLoadLogs && selected) loadLogs();
+}
+
+function setConn(ok) {
+  const dot = $('connDot');
+  dot.classList.toggle('ok', ok);
+  dot.classList.toggle('err', !ok);
+}
+
+function setMeter(textId, barId, used, total) {
+  const p = total > 0 ? Math.max(0, Math.min(100, Math.round((used / total) * 100))) : 0;
+  $(textId).textContent = `${fmtBytes(used)} / ${fmtBytes(total)} · ${p}%`;
+  const bar = $(barId);
+  bar.style.width = p + '%';
+  bar.classList.toggle('warn', p >= 75 && p < 90);
+  bar.classList.toggle('danger', p >= 90);
+}
+
+function renderSystem(sys) {
+  setConn(true);
+  $('sysConn').textContent = '在线';
+  $('sysConn').className = 'sys-value ok';
+  setMeter('memText', 'memBar', sys.memTotal - sys.memFree, sys.memTotal);
+  setMeter('diskText', 'diskBar', sys.diskTotal - sys.diskFree, sys.diskTotal);
+  $('gpuText').textContent = sys.mali ? 'Mali-G610' : '未检测到';
+  $('gpuText').className = 'sys-value ' + (sys.mali ? 'ok' : 'warn');
+  const ready = !!(state.wss && state.wss.ready);
+  $('wssText').textContent = ready ? '就绪' : '启动中';
+  $('wssText').className = 'sys-value ' + (ready ? 'ok' : 'warn');
 }
 
 function renderList() {
@@ -132,6 +161,7 @@ function renderList() {
         <div class="item-meta"></div>
         ${ready ? '' : '<div class="item-warn">镜像未下载</div>'}
       </div>`;
+    el.title = `${it.name} · ${it.image}`;
     el.querySelector('.item-name').textContent = it.name;
     el.querySelector('.mini-state').textContent = STATE_TEXT[it.state] || it.state;
     el.querySelector('.item-meta').textContent =
@@ -561,7 +591,7 @@ function renderImages() {
       c.recommended ? '<span class="badge rec">推荐</span>' : '',
       c.angle ? '<span class="badge angle">ANGLE</span>' : '',
       c.fake ? '<span class="badge fake">假外设</span>' : '',
-      used.has(c.image) ? '<span class="badge inuse">使用中</span>' : '',
+      used.has(c.image) ? '<span class="badge inuse">已有实例</span>' : '',
     ].join('');
     let action;
     if (has) {
@@ -599,7 +629,7 @@ function renderImages() {
   }
 
   $('imBody').innerHTML =
-    `<div class="img-hint">自编译镜像（AOSP + Mali + 假外设）需在 fnOS 主机本地导入；官方镜像可在线拉取。当前本地共 ${state.images.length} 个 redroid 镜像。</div>` +
+    `<div class="img-hint">仅保留自编译 ANGLE 镜像（Android 10–17，ANGLE Vulkan / Mali-G610）；当前本地共 ${state.images.length} 个 redroid 镜像。删除镜像前需先删除使用它的实例。</div>` +
     rows.join('');
 }
 
@@ -632,6 +662,18 @@ $('btnNew').onclick = () => openModal(null);
 $('btnImages').onclick = openImages;
 $('btnWarnImages').onclick = openImages;
 $('btnEdit').onclick = () => { const it = state.instances.find((i) => i.id === selected); if (it) openModal(it); };
+$('btnDelete').onclick = async () => {
+  const it = state && state.instances.find((i) => i.id === selected);
+  if (!it) return;
+  if (!window.confirm(`确定删除实例「${it.name}」？\n容器会被强制删除，数据目录保留：${it.dataDir}`)) return;
+  try {
+    await req('/instances/' + it.id, { method: 'DELETE' });
+    toast('实例已删除');
+    closeStream();
+    selected = null;
+    await refresh();
+  } catch (e) { toast(e.message); }
+};
 $('btnStart').onclick = () => action(selected, 'start');
 $('btnStop').onclick = () => action(selected, 'stop');
 $('btnStream').onclick = () => { if (streamId) closeStream(); else openStream(); };

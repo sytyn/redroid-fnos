@@ -1,6 +1,6 @@
 # 交接说明（给下一个 agent / 未来的自己）
 
-> 最后更新：2026-12-17
+> 最后更新：2026-12-18
 > 仓库位置：`REPO_DIR`
 > 当前分支：`main`（界面主线；镜像使用 `angle-matrix` 分支产出的 Android 10–17 ANGLE 自编译矩阵）
 
@@ -11,9 +11,10 @@
 | fnOS | 1.2.1011，内核 `6.18.18.c1276-trim`，主机名 `fnos-host`，IP `FNOS_HOST` |
 | SSH | `user@FNOS_HOST`，已配置免密，`sudo` 免密 |
 | 应用 | `redroid` 已安装、运行中，入口 `/app/redroid`（网关） |
-| 控制台镜像 | `redroid-console:1`（Node20 + adb + iproute2/util-linux + ws-scrcpy Node16）；2026-12-17 已重建新版 UI |
-| 控制台 UI | 新布局（实例侧栏 / 画面区 / 设备控制栏 / 元数据 / 日志）、镜像仓库（拉取/删除）、任务进度卡片；已部署 fnOS |
-| 自编译默认镜像 | 最新 ANGLE 矩阵：`redroid/redroid:{17,16,15,14,13,12,11,10}.0.0-angle`（AOSP + ANGLE Vulkan / Mali-G610；旧 `13.0.0-a-mali-fakewifi-bt` 目录保留） |
+| 控制台镜像 | `redroid-console:1`（Node20 + adb + iproute2/util-linux + ws-scrcpy Node16）；2026-12-18 已部署系统概览条/删除实例/清理后目录版 UI |
+| 控制台 UI | 系统概览条（在线/内存/磁盘/GPU/串流）+ 实例侧栏 + 画面区 + 设备控制栏 + 元数据 + 日志 + 镜像仓库 + 任务卡片 |
+| 自编译默认镜像 | 最新 ANGLE 矩阵：`redroid/redroid:{17,16,15,14,13,12,11,10}.0.0-angle`（AOSP + ANGLE Vulkan / Mali-G610） |
+| NAS 镜像/容器清理 | 2026-12-18 已清理：仅保留 8 个 `redroid/redroid:*.0.0-angle` 镜像 + `redroid-console:1`；容器仅保留运行中的 `redroid-android17angle` 与 `redroid-console`；释放约 79GB（`/path/to/fnos-volume` 剩余约 108GB）；旧镜像/容器已删，数据目录保留 |
 | 实例 `android17angle` | 运行中（端口 5597），使用 `redroid/redroid:17.0.0-angle`；全新 `/data/android17angle` 实测 boot=1、ANGLE Mali-G610 3.2、crash 0、tombstones 0、launcher 获焦 |
 | 控制台实例 | 8 个 ANGLE 实例（android17angle … android10angle，端口 5597/5592/5591/5590/5586/5584/5585/5587）；原手工测试容器已删除，原数据目录保留 |
 | ashmem | `ashmem_linux.ko` 已编译加载，`/dev/ashmem` 存在，开机自动加载 |

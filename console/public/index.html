@@ -40,6 +40,29 @@
   </div>
 </header>
 
+<section class="sys-strip" aria-label="系统概览">
+  <div class="sys-card">
+    <div class="sys-label"><span class="live-dot" id="connDot"></span><span>控制台</span></div>
+    <div class="sys-value" id="sysConn">连接中…</div>
+  </div>
+  <div class="sys-card">
+    <div class="sys-label"><span>内存</span><span class="sys-num" id="memText">—</span></div>
+    <div class="meter"><i id="memBar"></i></div>
+  </div>
+  <div class="sys-card">
+    <div class="sys-label"><span>磁盘</span><span class="sys-num" id="diskText">—</span></div>
+    <div class="meter"><i id="diskBar"></i></div>
+  </div>
+  <div class="sys-card compact">
+    <div class="sys-label">GPU</div>
+    <div class="sys-value" id="gpuText">—</div>
+  </div>
+  <div class="sys-card compact">
+    <div class="sys-label">串流服务</div>
+    <div class="sys-value" id="wssText">—</div>
+  </div>
+</section>
+
 <main class="layout">
   <aside class="sidebar">
     <div class="side-head">
@@ -80,6 +103,7 @@
           <button class="btn" id="btnStart">启动</button>
           <button class="btn" id="btnStop">停止</button>
           <button class="btn ghost" id="btnEdit">编辑</button>
+          <button class="btn ghost danger-text" id="btnDelete" title="删除容器与实例配置（保留数据目录）">删除</button>
         </div>
       </div>
 
@@ -152,7 +176,7 @@
       </label>
       <label class="field">
         <span>名称</span>
-        <input id="fName" placeholder="例如 Android 13 自编译">
+        <input id="fName" placeholder="例如 Android 17 ANGLE 自编译">
       </label>
       <div class="row3">
         <label class="field"><span>宽</span><input id="fW" type="number" value="1080"></label>

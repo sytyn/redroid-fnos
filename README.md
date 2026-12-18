@@ -14,11 +14,11 @@
 
 ## 控制台界面（fnOS / `/app/redroid/`）
 
-- 实例侧栏显示运行状态、分辨率 / 渲染模式 / 端口，未下载镜像会标出提示。
-- 详情页提供画面区、解码器切换、ADB 命令复制、安卓按键（返回 / 主页 / 任务 / 电源 / 唤醒 / 音量）与横竖屏控制、实例元数据、自动刷新的设备日志。
-- 「镜像仓库」列出镜像目录与本地镜像：最新自编译 ANGLE 矩阵（Android 17/16/15/14/13/12/11/10 的 `redroid/redroid:*.0.0-angle`）置顶并标记「自编译 / 推荐 / ANGLE」，官方镜像可一键拉取，本地闲置镜像可删除。
-- 新建实例默认选中 `redroid/redroid:17.0.0-angle`（AOSP 17 + ANGLE Vulkan / Mali-G610），自动带 `--cap-drop=SYS_BOOT`、`--security-opt label=disable`、`use_memfd=false`；旧的 A13 Mali + 假 WiFi/蓝牙镜像保留在目录下方可选。
-- 首次启动自动生成 Android 10–17 ANGLE 八个实例；启动 / 停止 / 拉取镜像用右下角任务卡片展示步骤与日志；串流黑屏或超时会在画面区提示。
+- 顶部系统概览条：控制台在线状态、内存/磁盘进度条与百分比、GPU（Mali-G610）、串流服务就绪状态。
+- 实例侧栏显示运行状态、分辨率 / ANGLE 标识 / 端口；详情页含画面区、解码器切换、ADB 复制、安卓按键与横竖屏控制、元数据网格、自动刷新日志。
+- 「镜像仓库」仅保留 8 个自编译 ANGLE 镜像（`redroid/redroid:{10..17}.0.0-angle`），全部标记「自编译 / ANGLE」；删除实例需在详情页点「删除」，删除容器与配置但保留数据目录。
+- 新建实例默认选中 `redroid/redroid:17.0.0-angle`（AOSP 17 + ANGLE Vulkan / Mali-G610），自动带 `--cap-drop=SYS_BOOT`、`--security-opt label=disable`、`use_memfd=false`。
+- 首次启动自动生成 Android 10–17 ANGLE 八个实例；启动 / 停止用右下角任务卡片展示步骤与日志；串流黑屏或超时会在画面区提示。
 - 已实测 Android 17 全新 `/data` 启动：`sys.boot_completed=1`、`ro.hardware.egl=angle`、`GLES: ANGLE (ARM, Vulkan 1.3.231 (Mali-G610), Mali-G610-18.0.0)`、`logcat -b crash` 0 行、tombstones 0 个、QuickstepLauncher 获焦。
 
 ## 推送到 Docker Hub（Windows 已登录 `sytyn`）
