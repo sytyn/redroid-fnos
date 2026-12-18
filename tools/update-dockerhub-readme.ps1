@@ -1,0 +1,62 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+  使用 Docker Hub PAT 更新 sytyn/redroid 的仓库说明（README）。
+
+.DESCRIPTION
+  Token 读取顺序：
+    1. 环境变量 DOCKER_HUB_PAT
+    2. Windows DPAPI 加密文件（默认 %USERPROFILE%\.docker\hub-pat.dpapi，
+       仅当前 Windows 用户可解密）
+  不会把 token 写入仓库或打印出来。
+
+.EXAMPLE
+  # 先存 token（只做一次）
+  Read-Host "Docker Hub PAT" -AsSecureString |
+    ConvertFrom-SecureString |
+    Set-Content "$env:USERPROFILE\.docker\hub-pat.dpapi"
+
+  # 更新 README
+  .\tools\update-dockerhub-readme.ps1
+#>
+[CmdletBinding(SupportsShouldProcess = $true)]
+param(
+  [string]$Repository = 'sytyn/redroid',
+  [string]$DocPath = (Join-Path $PSScriptRoot '..\docs\dockerhub-overview.md'),
+  [string]$TokenFile = (Join-Path $env:USERPROFILE '.docker\hub-pat.dpapi'),
+  [string]$Description = 'Self-built Android 10-17 ANGLE (Vulkan/Mali-G610) redroid images for RK3588 / fnOS'
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Get-Token {
+  if ($env:DOCKER_HUB_PAT) { return $env:DOCKER_HUB_PAT.Trim() }
+  if (Test-Path -LiteralPath $TokenFile) {
+    $sec = Get-Content -LiteralPath $TokenFile -Raw | ConvertTo-SecureString
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+    try { return [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr).Trim() }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+  }
+  throw "未找到 Docker Hub PAT：请设置环境变量 DOCKER_HUB_PAT，或用 DPAPI 文件 $TokenFile"
+}
+
+$doc = Get-Content -LiteralPath $DocPath -Raw -Encoding UTF8
+$m = [regex]::Match($doc, '(?s)```markdown\r?\n(.*?)\r?\n```')
+if (-not $m.Success) { throw "在 $DocPath 中找不到 ```markdown 代码块" }
+$readme = $m.Groups[1].Value.Replace("`r`n", "`n")
+
+$token = Get-Token
+$body = @{
+  description      = $Description
+  full_description = $readme
+} | ConvertTo-Json -Depth 4
+
+$uri = "https://hub.docker.com/v2/repositories/$Repository/"
+if ($PSCmdlet.ShouldProcess($uri, 'PATCH Docker Hub repository description')) {
+  $res = Invoke-RestMethod -Method Patch -Uri $uri -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
+    -Headers @{ Authorization = "Bearer $token" } `
+    -ContentType 'application/json; charset=utf-8'
+  Write-Host "已更新 $Repository"
+  Write-Host ("  描述: " + $res.description)
+  Write-Host ("  README: " + $res.full_description.Length + " 字符")
+}
