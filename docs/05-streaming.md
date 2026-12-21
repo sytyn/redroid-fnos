@@ -79,7 +79,7 @@ scrcpy-server 1.19 在这块板子上只有 **720p 档稳定出帧**。把 bound
 - 控制台启动/重启任务期间禁用「画面」按钮并提示等待系统就绪；`/api/instances/:id/logs` 改用 `docker exec ... logcat`，不再因读日志提前 `adb connect`。
 - ws-scrcpy 的 `Device.startServer()` 等待 `sys.boot_completed=1`，并合并并发启动请求。
 
-## Android 13–16 ANGLE 的 32 位图形库（重要）
+## Android 13–17 ANGLE 的 32 位图形库（重要）
 
 `redroid/redroid:13.0.0-angle` 原镜像把 64 位 ELF 放进了 `/vendor/lib/arm.graphics-V3-ndk.so`（也误放了 64 位的 `/vendor/lib/libgpudataproducer.so`）。32 位的 `android.hardware.media.omx@1.0-service` 加载 `mapper@4.0` 失败后回退 Gralloc2，随后拒绝 Android 13 的 usage 位：
 
@@ -105,6 +105,8 @@ F/RenderEngine: output buffer not gpu writeable
 `redroid/redroid:15.0.0-angle` 存在同样问题，并且 32 位 `mapper@4.0-impl-bifrost.so` 还依赖 `/vendor/lib/libdmabufheap.so`，所以修复文件比 A14 多这一项。NAS 上保留 `redroid/redroid:15.0.0-angle-orig-20261221` 备份标签。
 
 `redroid/redroid:16.0.0-angle` 与 A15 相同，也需要上述 32 位图形栈和 `libdmabufheap.so`；NAS 上保留 `redroid/redroid:16.0.0-angle-orig-20261221` 备份标签。
+
+`redroid/redroid:17.0.0-angle` 除了同样需要这组 32 位图形栈和 `libdmabufheap.so`，还需要启用 Codec2：原镜像 `/vendor/etc/init/redroid.common.rc` 默认 `debug.stagefright.ccodec=0`，而 Android 17 已移除 SoftOMX 编码器，导致 MediaCodecList 为空、scrcpy 拿不到 H.264 编码器。修复后把 `debug.stagefright.ccodec` 设为 `4` 并设置 `debug.stagefright.c2inputsurface=-1`，使用 `c2.android.avc.encoder`；NAS 上保留 `redroid/redroid:17.0.0-angle-orig-20261221` 备份标签。
 
 ## 已知问题
 
