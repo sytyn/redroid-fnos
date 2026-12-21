@@ -79,7 +79,7 @@ scrcpy-server 1.19 在这块板子上只有 **720p 档稳定出帧**。把 bound
 - 控制台启动/重启任务期间禁用「画面」按钮并提示等待系统就绪；`/api/instances/:id/logs` 改用 `docker exec ... logcat`，不再因读日志提前 `adb connect`。
 - ws-scrcpy 的 `Device.startServer()` 等待 `sys.boot_completed=1`，并合并并发启动请求。
 
-## Android 13/14 ANGLE 的 32 位图形库（重要）
+## Android 13/14/15 ANGLE 的 32 位图形库（重要）
 
 `redroid/redroid:13.0.0-angle` 原镜像把 64 位 ELF 放进了 `/vendor/lib/arm.graphics-V3-ndk.so`（也误放了 64 位的 `/vendor/lib/libgpudataproducer.so`）。32 位的 `android.hardware.media.omx@1.0-service` 加载 `mapper@4.0` 失败后回退 Gralloc2，随后拒绝 Android 13 的 usage 位：
 
@@ -101,6 +101,8 @@ F/RenderEngine: output buffer not gpu writeable
 ```
 
 修复方式是补齐 `/vendor/lib` 下的 32 位图形栈（含 `arm.graphics-V3-ndk.so`、`android.hardware.graphics.common-V3-ndk.so`、`android.hardware.graphics.mapper@4.0.so`、`android.hardware.graphics.common@1.2.so`、`libdrm_stack.so` 以及 `/vendor/lib/hw/android.hardware.graphics.mapper@4.0-impl-bifrost.so`）；NAS 上保留 `redroid/redroid:14.0.0-angle-orig-20261221` 备份标签。修复后 SurfaceFlinger 不再崩溃，黑屏解除。
+
+`redroid/redroid:15.0.0-angle` 存在同样问题，并且 32 位 `mapper@4.0-impl-bifrost.so` 还依赖 `/vendor/lib/libdmabufheap.so`，所以修复文件比 A14 多这一项。NAS 上保留 `redroid/redroid:15.0.0-angle-orig-20261221` 备份标签。
 
 ## 已知问题
 
