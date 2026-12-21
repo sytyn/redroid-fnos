@@ -73,6 +73,24 @@ scrcpy-server 1.19 在这块板子上只有 **720p 档稳定出帧**。把 bound
 
 首次连接需要 30–45 秒（推 scrcpy-server、起编码器、握手）。控制台在画面区显示「正在连接画面…」，出帧后消失，90 秒超时提示。
 
+控制台与 ws-scrcpy 都必须在容器内 `sys.boot_completed=1` 后才 `adb connect` / 启动 scrcpy-server：
+
+- redroid 在 Android 用户态就绪前就暴露 adbd。过早启动 scrcpy-server 会缓存空的 `IDisplayManager`，之后串流在 `DisplayManager.getDisplayIds()` 抛 `AssertionError`，页面只能等到 90 秒超时。
+- 控制台启动/重启任务期间禁用「画面」按钮并提示等待系统就绪；`/api/instances/:id/logs` 改用 `docker exec ... logcat`，不再因读日志提前 `adb connect`。
+- ws-scrcpy 的 `Device.startServer()` 等待 `sys.boot_completed=1`，并合并并发启动请求。
+
+## Android 13 ANGLE 的 32 位图形库（重要）
+
+`redroid/redroid:13.0.0-angle` 原镜像把 64 位 ELF 放进了 `/vendor/lib/arm.graphics-V3-ndk.so`（也误放了 64 位的 `/vendor/lib/libgpudataproducer.so`）。32 位的 `android.hardware.media.omx@1.0-service` 加载 `mapper@4.0` 失败后回退 Gralloc2，随后拒绝 Android 13 的 usage 位：
+
+```text
+E/vndksupport: "/vendor/lib/arm.graphics-V3-ndk.so" is 64-bit instead of 32-bit
+E/Gralloc2: buffer descriptor contains invalid usage bits 0x50000000000
+E/GraphicBufferAllocator: Failed to allocate ... usage 10303: -22
+```
+
+结果就是 WebSocket 握手能完成但没有任何视频帧。修复方式是给 `/vendor/lib/arm.graphics-V3-ndk.so` 放回 ARM32（ELF32、SONAME 同名）的 AIDL stub；NAS 上已用派生镜像覆盖该文件并保留原镜像标签 `redroid/redroid:13.0.0-angle-orig-20261221`。修复后 32 位 OMX 服务可正常加载 `mapper@4.0`，SoftAVCEnc 能稳定出帧。后续重建 A13 镜像时需校验 `/vendor/lib` 下不含 64 位 ELF。
+
 ## 已知问题
 
 - 同一设备同时只能有一个流正常工作，多标签会抢编码器导致黑屏。

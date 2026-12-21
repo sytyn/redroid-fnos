@@ -594,3 +594,60 @@ diff -ruN -x package-lock.json a/src/server/services/HttpServer.ts b/src/server/
                  Utils.printListeningMsg(proto, port, PATHNAME);
              });
          });
+diff -ruN -x package-lock.json a/src/server/goog-device/Device.ts b/src/server/goog-device/Device.ts
+--- a/src/server/goog-device/Device.ts	2026-09-30 14:19:06.000000000 +0800
++++ b/src/server/goog-device/Device.ts	2026-12-21 04:00:00.000000000 +0800
+@@ -445,12 +445,52 @@ export class Device extends TypedEmitter<DeviceEvents> {
+         }
+     }
+ 
+-    public async startServer(): Promise<number | undefined> {
++    private async waitForBootCompleted(): Promise<boolean> {
++        for (let i = 0; i < 150; i++) {
++            if (!this.connected) {
++                return false;
++            }
++            try {
++                const output = await this.runShellCommandAdbKit('getprop sys.boot_completed');
++                if (output.trim() === '1') {
++                    return true;
++                }
++            } catch (e) {
++                // Device may be temporarily unavailable while booting.
++            }
++            await new Promise<void>((resolve) => setTimeout(() => resolve(), 2000));
++        }
++        return false;
++    }
++
++    private startServerPromise?: Promise<number | undefined>;
++
++    public startServer(): Promise<number | undefined> {
+         this.spawnServer = true;
++        if (!this.startServerPromise) {
++            const promise = this.doStartServer();
++            this.startServerPromise = promise;
++            const clear = (): void => {
++                if (this.startServerPromise === promise) {
++                    this.startServerPromise = undefined;
++                }
++            };
++            promise.then(clear, clear);
++        }
++        return this.startServerPromise;
++    }
++
++    private async doStartServer(): Promise<number | undefined> {
+         const pid = await this.getServerPid();
+         if (typeof pid === 'number') {
+             return pid;
+         }
++        // redroid exposes adbd before Android userspace is ready. Starting
++        // scrcpy-server too early caches a null IDisplayManager, and every
++        // later stream connection fails in DisplayManager.getDisplayIds().
++        if (!(await this.waitForBootCompleted())) {
++            return;
++        }
+         try {
+             const output = await ScrcpyServer.run(this);
+             if (output) {

@@ -10,6 +10,9 @@ let streamId = null;
 let streamTimer = null;
 let taskTimer = null;
 let currentTaskId = null;
+let currentTaskKind = null;
+let currentTaskInst = null;
+let currentTaskState = null;
 let imageModalOpen = false;
 let refreshing = false;
 
@@ -214,17 +217,21 @@ function renderDetail() {
     `<span class="badge ${cls}">${escapeHtml(text)}</span>`).join('');
 
   const running = it.state === 'running';
+  const booting = currentTaskInst === it.id && currentTaskState === 'running' &&
+    (currentTaskKind === 'start' || currentTaskKind === 'restart');
   $('btnStart').disabled = running;
   $('btnStop').disabled = !running;
-  $('btnStream').disabled = !(running && state.wss && state.wss.ready);
+  $('btnStream').disabled = !(running && state.wss && state.wss.ready && !booting);
   $('btnStream').textContent = streamId === it.id ? '关闭画面' : '画面';
   $('playerSel').disabled = !running;
   $('btnReloadStream').disabled = !running || !streamId;
-  $('dHint').textContent = running
-    ? ((state.wss && state.wss.ready)
-      ? '点击「画面」进入实时投屏；下方控制栏可发送安卓按键与旋转屏幕'
-      : '串流服务启动中…')
-    : '实例尚未运行，点击「启动」后等待系统就绪';
+  $('dHint').textContent = booting
+    ? '实例正在启动，等待系统就绪…'
+    : (running
+      ? ((state.wss && state.wss.ready)
+        ? '点击「画面」进入实时投屏；下方控制栏可发送安卓按键与旋转屏幕'
+        : '串流服务启动中…')
+      : '实例尚未运行，点击「启动」后等待系统就绪');
 
   const warn = $('imgWarn');
   warn.classList.toggle('hidden', ready);
@@ -293,6 +300,11 @@ function openStream() {
   const it = state && state.instances.find((i) => i.id === selected);
   if (!it) return;
   if (it.state !== 'running') { toast('实例未运行'); return; }
+  if (currentTaskInst === it.id && currentTaskState === 'running' &&
+    (currentTaskKind === 'start' || currentTaskKind === 'restart')) {
+    toast('实例正在启动，等待系统就绪');
+    return;
+  }
   if (!state.wss || !state.wss.ready) { toast('串流服务还在启动，稍等几秒再试'); return; }
   let player = $('playerSel').value;
   if (player === 'webcodecs' && location.protocol !== 'https:') {
@@ -356,10 +368,14 @@ function taskTitle(t) {
 function hideTask() {
   if (taskTimer) { clearTimeout(taskTimer); taskTimer = null; }
   currentTaskId = null;
+  currentTaskKind = null;
+  currentTaskInst = null;
+  currentTaskState = null;
   $('taskBar').classList.add('hidden');
 }
 
 function renderTask(t, label) {
+  currentTaskState = t.state;
   const failed = t.state === 'error';
   const done = t.state === 'done';
   const bar = $('taskBar');
@@ -383,6 +399,7 @@ function renderTask(t, label) {
 async function runTask(taskId, label) {
   if (taskTimer) { clearTimeout(taskTimer); taskTimer = null; }
   currentTaskId = taskId;
+  currentTaskState = 'running';
   const title = label || '任务';
   renderTask({ kind: '', state: 'running', step: '处理中…', logs: [] }, title);
   const started = Date.now();
@@ -418,7 +435,11 @@ async function runTask(taskId, label) {
 async function action(id, kind) {
   try {
     const r = await req(`/instances/${id}/${kind}`, { method: 'POST' });
-    if (r.task) runTask(r.task, kind === 'start' ? '启动' : kind === 'stop' ? '停止' : '重启');
+    if (r.task) {
+      currentTaskKind = kind;
+      currentTaskInst = id;
+      runTask(r.task, kind === 'start' ? '启动' : kind === 'stop' ? '停止' : '重启');
+    }
   } catch (e) { toast(e.message); }
 }
 

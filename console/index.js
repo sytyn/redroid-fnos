@@ -429,6 +429,25 @@ async function adbDisconnect(port) {
   await adbExec(['disconnect', '127.0.0.1:' + port]);
 }
 
+async function isBootCompleted(inst) {
+  const r = await docker(['exec', inst.container, 'getprop', 'sys.boot_completed'], 15000);
+  return r.ok && r.stdout.trim() === '1';
+}
+
+// redroid 在系统启动完成前就暴露 adbd；如果此时 adb connect，ws-scrcpy 会
+// 立刻启动 scrcpy-server，进程内缓存的 IDisplayManager 为空，之后所有串流
+// 连接都会在 DisplayManager.getDisplayIds() 崩溃。必须等 boot_completed 再连。
+async function connectWhenBooted(inst) {
+  for (let i = 0; i < 150; i++) {
+    if (await isBootCompleted(inst)) {
+      await adbConnect(inst.port);
+      return true;
+    }
+    await sleep(2000);
+  }
+  return false;
+}
+
 function checkPort(port) {  return new Promise((resolve) => {
     const s = net.connect(port, '127.0.0.1');
     const done = (v) => { try { s.destroy(); } catch { /* ignore */ } resolve(v); };
@@ -660,6 +679,9 @@ async function api(req, res, route, query) {
     const inst = findInst(m[1]);
     if (!inst) return json(res, 404, { error: 'NOT_FOUND' });
     const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+    if (!(await isBootCompleted(inst))) {
+      return json(res, 409, { error: 'BOOTING', msg: '系统正在启动，请等待启动完成' });
+    }
     const dev = '127.0.0.1:' + inst.port;
     if (m[2] === 'key') {
       const codes = { back: 4, home: 3, recents: 187, power: 26, volup: 24, voldown: 25, menu: 82, wake: 224, sleep: 223 };
@@ -693,19 +715,20 @@ async function api(req, res, route, query) {
   if ((m = route.match(/^\/api\/instances\/([\w-]+)\/logs$/)) && method === 'GET') {
     const inst = findInst(m[1]);
     if (!inst) return json(res, 404, { error: 'NOT_FOUND' });
-    const tail = String(query.get('tail') || 200);
+    const tail = Math.max(1, Math.min(2000, parseInt(query.get('tail') || '200', 10) || 200));
     const c = await dockerContainers();
     const rt = c[inst.container];
     if (!rt) return json(res, 200, { ok: true, logs: '容器尚未创建，启动实例后这里会显示设备日志。' });
     if (rt.state !== 'running') {
-      const r = await docker(['logs', '--tail', tail, inst.container]);
+      const r = await docker(['logs', '--tail', String(tail), inst.container]);
       const out = (r.stdout + r.stderr).trim();
       return json(res, 200, { ok: true, logs: out || `容器已停止（${rt.status}）` });
     }
-    await adbConnect(inst.port);
-    const lg = await adbExec(['-s', '127.0.0.1:' + inst.port, 'logcat', '-d', '-t', tail], 25000);
+    // 直接从容器内读 logcat，避免在系统启动完成前 adb connect 触发 ws-scrcpy
+    // 过早启动 scrcpy-server。
+    const lg = await docker(['exec', inst.container, 'logcat', '-d', '-t', String(tail)], 25000);
     if (lg.ok && lg.stdout.trim()) return json(res, 200, { ok: true, logs: lg.stdout.slice(-24000) });
-    const r = await docker(['logs', '--tail', tail, inst.container]);
+    const r = await docker(['logs', '--tail', String(tail), inst.container]);
     return json(res, 200, { ok: true, logs: (r.stdout + r.stderr).trim() || '（暂无日志）' });
   }
 
@@ -732,7 +755,7 @@ function systemInfo() {
   const bootContainers = await dockerContainers();
   for (const i of instances) {
     if (bootContainers[i.container] && bootContainers[i.container].state === 'running') {
-      adbConnect(i.port);
+      connectWhenBooted(i).catch(() => {});
     }
   }
   applyExpose();
