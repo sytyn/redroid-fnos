@@ -75,6 +75,8 @@
 
 镜像的完整英文/中文说明与固定摘要也保存在 [`docs/dockerhub-overview.md`](docs/dockerhub-overview.md)，并同步到 Docker Hub。
 
+> 注：`10.0.0-angle` 已在 NAS 本地重打，叠加 shader 缓存禁用与强制软件位图解码两处修复（镜像 ID `d0dda0c5123c`，详见 `docs/05-streaming.md`）。受当前网络限制尚未重新推送到 Docker Hub，上表 digest 仍是仅含 gralloc 修复的旧版本；推送成功后需同步更新 digest。
+
 ### 控制台
 
 - 顶部系统概览条：控制台在线状态、内存/磁盘进度条与百分比（75% / 90% 变色）、GPU（Mali-G610）、串流服务就绪状态。

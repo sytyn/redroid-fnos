@@ -130,6 +130,39 @@ hnd->plane_info[0].byte_stride = stride * bytesPerPixel;
 - 验证：修复后全新 `/data` 启动 1080×1920 截图 `distinct=783`、首像素 `7e 5d 6e ff`、无全 0；540×960 与 720×1280 回归正常，`logcat -b crash` 为空。
 - 控制台同步修复：编辑分辨率/端口/渲染等影响容器创建参数的设置后，下次启动/重启会按配置签名（`redroid.config-sig` 标签）检测到变化并自动 `docker rm -f` 重建旧容器，不再复用旧 `Cmd`。
 
+## Android 10 复用 /data 二次启动后状态栏/桌面层丢失与图标空白
+
+修好 1080p 黑屏后，A10 ANGLE 镜像还有两个互相独立、都会在**复用同一 `/data` 二次启动**后暴露的缺陷（原版 `10.0.0-angle-orig-20261222` 同样存在，与 gralloc 补丁无关）：
+
+### 1. 状态栏 + Launcher 层整体不可见（只剩壁纸）
+
+- 现象：首次启动（全新 `/data`）桌面完整；`docker restart` 后只有壁纸，状态栏、搜索框、图标全部消失，点屏幕也无反应（实际 Launcher 在前台，只是层不显示）。
+- 根因：`/data/user_de/0/*/code_cache/` 下两个 ANGLE program-binary 缓存文件二次加载后，程序链接成功但绘制不出内容：
+  - `com.android.opengl.shaders_cache`（libEGL `egl_cache`，`EGL_ANDROID_blob_cache`）
+  - `com.android.skia.shaders_cache`（hwui `skiapipeline::ShaderCache`）
+- 证据：好数据注入这两个文件即坏；坏数据只删 `code_cache/*` 即恢复；只删 systemui 的缓存状态栏恢复，只删 launcher3 的缓存 Launcher 层恢复。
+- 修复：让 `ActivityThread.setupGraphicsSupport -> HardwareRenderer.setupShadersDiskCache(openglPath, skiaPath)` 的 JNI wrapper 直接返回，不再调用 `android::egl_set_cache_filename` / `ShaderCache::setFilename`，libEGL blob cache 与 hwui ShaderCache 保持关闭（内存缓存不受影响）。
+  - 补丁脚本 `patches/aosp-mali/fix-a10-shader-cache.py`（通过 JNINativeMethod 表定位 `setupShadersDiskCache`）：
+    - AArch64 `lib64/libandroid_runtime.so` @ `0x11e8a4`：`stp x22,x21,[sp,#-0x30]!` → `ret`
+    - ARM Thumb-2 `lib/libandroid_runtime.so` @ `0xbf3b2`：`push {r4,r5,r6,r7,lr}` → `bx lr`
+  - 验证：打补丁后全新数据启动不再写出 `com.android.*.shaders_cache`；坏数据直接启动也正常（旧缓存被忽略）。
+
+### 2. 图标 / dock 图标空白（有文字标签无图像）
+
+- 现象：桌面有状态栏、搜索框、Email/Gallery 文字标签，但所有图标（含 dock）是空白。
+- 根因：Launcher3 `BaseIconCache` 在 API ≥ 28 时用 `inPreferredConfig = Bitmap.Config.HARDWARE` 从 `app_icons.db` 解码图标；A10 ANGLE/Mali 上 `BitmapFactory` 解码为 HARDWARE 位图时像素全 0（`copy(ARGB_8888)` 回读 `nonzero=0`、`alphaSum=0`），而同一 blob 以 ARGB_8888 解码正常，`Bitmap.createBitmap(Picture)` 创建的硬件位图回读也正常——问题在解码上传路径（CPU lock/upload 进 GraphicBuffer 对 GPU 不可见），不在显示/读回路径。
+- 修复：让 `GraphicsJNI::isHardwareConfig(JNIEnv*, jobject)` 恒返回 `false`，`doDecode` 就会把 `inPreferredConfig` 改写为软件配置并保留软件解码位图，所有走 `BitmapFactory` 的解码都得到正常 ARGB_8888 位图。
+  - 补丁脚本 `patches/aosp-mali/fix-a10-bitmap-hardware.py`（通过 `.dynsym` 定位 `_ZN11GraphicsJNI16isHardwareConfigEP7_JNIEnvP8_jobject`）：
+    - AArch64 `lib64/libandroid_runtime.so` @ `0x15a110`：`cbz x1,...; stp x29,x30,[sp,#-0x10]!` → `mov w0, wzr; ret`
+    - ARM Thumb-2 `lib/libandroid_runtime.so` @ `0xe8f30`：`cmp r1,#0; itt eq` → `movs r0,#0; bx lr`
+  - 验证：`BitmapFactory.decodeByteArray(..., HARDWARE)` 返回的位图 `copy(ARGB_8888)` 非零；旧坏数据直接启动图标全部恢复；点击 Email 图标可正常打开应用。
+
+### 镜像与验证
+
+- NAS 本地镜像 `redroid/redroid:10.0.0-angle` 已重打（当前 ID `d0dda0c5123c`，在 `10.0.0-angle-gralloc-20261222` 之上叠加两个 `libandroid_runtime.so` 补丁）；备份标签：`10.0.0-angle-orig-20261222`（原版）、`10.0.0-angle-gralloc-20261222`（仅 gralloc 补丁）。
+- 验证矩阵：全新 `/data` 1080×1920 启动 + 连续 4 次重启正常；旧坏数据（用户实例 `/data/android10angle`）启动正常；720×1280 全新启动 + 重启正常；`user_de/0/*/code_cache` 不再生成 `com.android.{opengl,skia}.shaders_cache`。
+- 控制台管理的实例不会因镜像内容变化自动重建容器（只在创建参数变化时按 `redroid.config-sig` 重建），升级镜像后需要删除旧容器再通过控制台启动一次。
+
 ## 已知问题
 
 - 同一设备同时只能有一个流正常工作，多标签会抢编码器导致黑屏。
