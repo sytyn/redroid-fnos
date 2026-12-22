@@ -159,7 +159,7 @@ hnd->plane_info[0].byte_stride = stride * bytesPerPixel;
 
 ### 镜像与验证
 
-- NAS 本地镜像 `redroid/redroid:10.0.0-angle` 已重打（当前 ID `d0dda0c5123c`，在 `10.0.0-angle-gralloc-20261222` 之上叠加两个 `libandroid_runtime.so` 补丁）；备份标签：`10.0.0-angle-orig-20261222`（原版）、`10.0.0-angle-gralloc-20261222`（仅 gralloc 补丁）。
+- 镜像 `redroid/redroid:10.0.0-angle` 已重打（ID `d0dda0c5123c`，在 `10.0.0-angle-gralloc-20261222` 之上叠加两个 `libandroid_runtime.so` 补丁）并推送到 Docker Hub `sytyn/redroid:10.0.0-angle`，digest `sha256:82b48a7b910fc4e0a4b622c0ccdece3f04f143121ea0d4b2d2d47a6a001ec2f5`（linux/arm64）；NAS 备份标签：`10.0.0-angle-orig-20261222`（原版）、`10.0.0-angle-gralloc-20261222`（仅 gralloc 补丁）。
 - 验证矩阵：全新 `/data` 1080×1920 启动 + 连续 4 次重启正常；旧坏数据（用户实例 `/data/android10angle`）启动正常；720×1280 全新启动 + 重启正常；`user_de/0/*/code_cache` 不再生成 `com.android.{opengl,skia}.shaders_cache`。
 - 控制台管理的实例不会因镜像内容变化自动重建容器（只在创建参数变化时按 `redroid.config-sig` 重建），升级镜像后需要删除旧容器再通过控制台启动一次。
 

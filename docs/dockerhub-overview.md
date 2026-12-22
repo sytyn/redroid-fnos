@@ -87,7 +87,7 @@ project ([redroid-fnos](https://github.com/sytyn/redroid-fnos)), verified on an 
 | `13.0.0-angle` | `sha256:677088994a275dab834b1588f40417091f32be2c5d44c3f2c4b662a53f85f1db` |
 | `12.0.0-angle` | `sha256:342b02e4a56a018d5430800992f10aaf22eebaba12abc7afb922e0356fbd538a` |
 | `11.0.0-angle` | `sha256:4f86ff6ca879dfc3451742b8689ffbe4281aa23f8f8493c882a0317ed1406ef5` |
-| `10.0.0-angle` | `sha256:b32210ffb4cc8ef92f52760458d2f381c17678ec842a4deeff6998cc625f3591` |
+| `10.0.0-angle` | `sha256:82b48a7b910fc4e0a4b622c0ccdece3f04f143121ea0d4b2d2d47a6a001ec2f5` |
 
 ### Requirements
 
@@ -260,7 +260,7 @@ adb -s 127.0.0.1:5597 shell 'logcat -b crash -d | wc -l'
 | `13.0.0-angle` | `sha256:677088994a275dab834b1588f40417091f32be2c5d44c3f2c4b662a53f85f1db` |
 | `12.0.0-angle` | `sha256:342b02e4a56a018d5430800992f10aaf22eebaba12abc7afb922e0356fbd538a` |
 | `11.0.0-angle` | `sha256:4f86ff6ca879dfc3451742b8689ffbe4281aa23f8f8493c882a0317ed1406ef5` |
-| `10.0.0-angle` | `sha256:b32210ffb4cc8ef92f52760458d2f381c17678ec842a4deeff6998cc625f3591` |
+| `10.0.0-angle` | `sha256:82b48a7b910fc4e0a4b622c0ccdece3f04f143121ea0d4b2d2d47a6a001ec2f5` |
 
 ### 环境要求
 
