@@ -544,7 +544,7 @@ function openModal(inst) {
     $('fGpu').value = inst.gpu || 'guest';
     $('fAngle').checked = !!inst.angle;
     $('fFake').checked = !!inst.fake;
-    $('mTip').textContent = '分辨率 / 端口 / 渲染 / 外设修改后需要重启实例生效';
+    $('mTip').textContent = '分辨率 / 端口 / 渲染 / 外设修改后，重启或重新启动实例会自动重建容器生效';
   }
   $('modal').classList.remove('hidden');
 }
@@ -569,7 +569,7 @@ async function saveModal() {
   try {
     if (editing) {
       await req('/instances/' + editing.id, { method: 'PATCH', body: JSON.stringify(body) });
-      toast('已保存，重启后生效');
+      toast('已保存，重启实例将按新配置重建容器');
       closeModal();
       refresh();
     } else {

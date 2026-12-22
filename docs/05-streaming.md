@@ -108,6 +108,28 @@ F/RenderEngine: output buffer not gpu writeable
 
 `redroid/redroid:17.0.0-angle` 除了同样需要这组 32 位图形栈和 `libdmabufheap.so`，还需要启用 Codec2：原镜像 `/vendor/etc/init/redroid.common.rc` 默认 `debug.stagefright.ccodec=0`，而 Android 17 已移除 SoftOMX 编码器，导致 MediaCodecList 为空、scrcpy 拿不到 H.264 编码器。修复后把 `debug.stagefright.ccodec` 设为 `4` 并设置 `debug.stagefright.c2inputsurface=-1`，使用 `c2.android.avc.encoder`；NAS 上保留 `redroid/redroid:17.0.0-angle-orig-20261221` 备份标签。
 
+## Android 10 1080p / 非 16 倍数宽度黑屏（gralloc stride 对齐）
+
+Android 10 的 ANGLE 镜像（`redroid/redroid:10.0.0-angle`）在 1080×1920 等宽度下截图/串流全黑（buffer 全 0，连 alpha 也是 0），而 720×1280、544×960、736×1280、1088×1280 正常；规律是**宽度必须是 16 的倍数**。
+
+根因在 A10 自定义 `gralloc.redroid.so` 的 `gralloc_alloc`：
+
+```cpp
+const size_t tileWidth = 2;
+size_t stride = align(width, tileWidth);          // (width + 1) & ~1
+hnd->plane_info[0].byte_stride = stride * bytesPerPixel;
+```
+
+- 1080 宽 RGBA8888 的 stride 是 1080 像素 = **4320 字节**，`4320 % 64 = 32`，不满足 Mali GPU + 老版 ANGLE Vulkan 的 **64 字节行跨度对齐**要求（即 16 像素）；渲染/合成静默失败，SurfaceFlinger 仍正常翻转、无崩溃，但 buffer 保持全 0。
+- 分配大小本身没有少分配：`size = (aligned_height * stride * bpp + 4 + 4095) & ~0xfff`，反汇编里的 `add #0x1003`（`0x1003 = 4 + 4095`）后接 `& ~0xfff` 是**向上取整到 4096 页**，不是向下取整。
+
+修复：把行跨度按 64 字节对齐（RGBA8888 即 16 像素，540→544、1080→1088），同时修 32/64 位两份 `/vendor/lib*/hw/gralloc.redroid.so`：
+
+- 源码修复在 `angle-matrix` 分支 `patches/aosp-mali/gralloc10/gralloc.cpp`（`alignPixels = 64 / gcd(64, bpp)`，非整除时按 64 像素）。
+- 已发布镜像是对原 A10 镜像做二进制指令补丁（AArch64 `0x2a2c`/`0x2a34`、ARM Thumb-2 `0x17e6`/`0x17ec`，`add #1`/`bic #1` 改为 `#15`），补丁脚本 `patches/aosp-mali/fix-a10-gralloc-stride.py`；NAS 上保留备份标签 `redroid/redroid:10.0.0-angle-orig-20261222`。
+- 验证：修复后全新 `/data` 启动 1080×1920 截图 `distinct=783`、首像素 `7e 5d 6e ff`、无全 0；540×960 与 720×1280 回归正常，`logcat -b crash` 为空。
+- 控制台同步修复：编辑分辨率/端口/渲染等影响容器创建参数的设置后，下次启动/重启会按配置签名（`redroid.config-sig` 标签）检测到变化并自动 `docker rm -f` 重建旧容器，不再复用旧 `Cmd`。
+
 ## 已知问题
 
 - 同一设备同时只能有一个流正常工作，多标签会抢编码器导致黑屏。

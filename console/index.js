@@ -193,10 +193,11 @@ function withLock(key, fn) {
 
 function findInst(id) { return instances.find((i) => i.id === id); }
 
-function buildCreateArgs(inst) {
+function buildCreateArgs(inst, configSig) {
   const angle = inst.angle !== undefined ? !!inst.angle : inferAngle(inst.image);
   const args = ['create', '--name', inst.container, '--privileged',
     '-p', `${inst.port}:5555`, '-v', `${inst.dataDir}:/data`, '--restart', 'no'];
+  if (configSig) args.push('--label', 'redroid.config-sig=' + configSig);
   if (angle) {
     // A17/A16 等 ANGLE 镜像从宿主共享内核启动，禁止容器触发宿主 sysrq 关机。
     args.push('--cap-drop=SYS_BOOT', '--security-opt', 'label=disable');
@@ -221,6 +222,12 @@ function buildCreateArgs(inst) {
   }
   args.push('ro.adb.secure=0');
   return args;
+}
+
+function instanceConfigSig(inst) {
+  return crypto.createHash('sha256')
+    .update(JSON.stringify(buildCreateArgs(inst)))
+    .digest('hex').slice(0, 16);
 }
 
 function setupFakeWifi(container) {
@@ -265,10 +272,26 @@ async function startInstance(id) {
       }
 
       const c = await dockerContainers();
+      const sig = instanceConfigSig(inst);
+      if (c[inst.container]) {
+        const old = await docker(['inspect', '-f', '{{index .Config.Labels "redroid.config-sig"}}', inst.container]);
+        const oldSig = old.ok ? old.stdout.trim() : '';
+        if (oldSig !== sig) {
+          step(t, 'recreate', '配置已变更，重建容器 ' + inst.container);
+          await stopContainer(inst.container);
+          await adbDisconnect(inst.port);
+          const rm = await docker(['rm', '-f', inst.container], 60000);
+          if (!rm.ok) {
+            fail(t, 'REMOVE_FAILED', (rm.stderr || rm.stdout).trim());
+            return;
+          }
+          delete c[inst.container];
+        }
+      }
       step(t, 'create', '创建容器 ' + inst.container);
       await ensureDir(inst.dataDir);
       if (!c[inst.container]) {
-        const r = await docker(buildCreateArgs(inst), 120000);
+        const r = await docker(buildCreateArgs(inst, sig), 120000);
         if (!r.ok) { fail(t, 'CREATE_FAILED', (r.stderr || r.stdout).trim()); return; }
       } else if (c[inst.container].state === 'running') {
         log(t, '容器已在运行');
@@ -651,7 +674,7 @@ async function api(req, res, route, query) {
         }
       }
       await saveInstances();
-      return json(res, 200, { ok: true, instance: inst, note: '分辨率/端口/渲染/外设变更需重启容器生效' });
+      return json(res, 200, { ok: true, instance: inst, note: '已保存；分辨率/端口/渲染/外设变更会在下次启动或重启时自动重建容器生效' });
     }
     if (method === 'DELETE') {
       if (u.uid && !u.isAdmin) return json(res, 403, { error: 'FORBIDDEN' });

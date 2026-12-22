@@ -71,7 +71,7 @@
 | `13.0.0-angle` | `sha256:677088994a275dab834b1588f40417091f32be2c5d44c3f2c4b662a53f85f1db` |
 | `12.0.0-angle` | `sha256:342b02e4a56a018d5430800992f10aaf22eebaba12abc7afb922e0356fbd538a` |
 | `11.0.0-angle` | `sha256:4f86ff6ca879dfc3451742b8689ffbe4281aa23f8f8493c882a0317ed1406ef5` |
-| `10.0.0-angle` | `sha256:adef5271454c82ce39521bdac1b4727eb0596d080be31190a14a66650fcb45cc` |
+| `10.0.0-angle` | `sha256:b32210ffb4cc8ef92f52760458d2f381c17678ec842a4deeff6998cc625f3591` |
 
 镜像的完整英文/中文说明与固定摘要也保存在 [`docs/dockerhub-overview.md`](docs/dockerhub-overview.md)，并同步到 Docker Hub。
 
