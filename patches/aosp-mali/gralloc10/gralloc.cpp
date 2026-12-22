@@ -219,7 +219,17 @@ static int gralloc_alloc(alloc_device_t* dev,
             return -EINVAL;
     }
 
-    const size_t tileWidth = 2;
+    // Mali GPU + ANGLE's Vulkan backend require a 64-byte aligned row stride.
+    // Aligning width to only 2 pixels leaves 1080xRGBA8888 at 4320 bytes
+    // (4320 % 64 == 32); rendering/composition then fails silently and every
+    // buffer stays zero (black screen).  Pick the smallest pixel alignment
+    // whose byte stride is a multiple of 64.
+    const size_t strideAlignBytes = 64;
+    size_t alignPixels = strideAlignBytes / bytesPerPixel;
+    if (strideAlignBytes % bytesPerPixel != 0) {
+        alignPixels = strideAlignBytes;
+    }
+    const size_t tileWidth = alignPixels;
     const size_t tileHeight = 2;
 
     size_t stride = align(width, tileWidth);
